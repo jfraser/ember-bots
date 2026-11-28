@@ -1,6 +1,6 @@
 import { WorkerContextDoc } from './workerContext';
 import { createHash } from 'node:crypto';
-import type { Context } from '@earendil-works/chord';
+import type { Context } from '@earendil-works/chord/context';
 import { InboxDoc, LiveDoc, type ConversationId, type Harness } from '@earendil-works/pi-durable';
 import { ApprovalsDoc, type ApprovalsState } from './approvals';
 import { QuestionsDoc, type QuestionsState } from './ask';
@@ -138,7 +138,7 @@ export const resumeThreads = async (
     const key = admitted.map((notice) => `${notice.kind}:${notice.name}:${notice.token}`).sort().join('|');
     const content = threadNotice(admitted.filter((notice) => notice.kind === 'result').map(({ name, entry }) => [name, entry])) +
       '\n' + admitted.flatMap((notice) => notice.text ? [notice.text] : []).join('\n');
-    await leader.submit(tx, { type: 'input', content, whenBusy: 'followUp',
+    await leader.admit(tx, { type: 'input', content, whenBusy: 'followUp',
       entry: { kind: 'hearth.thread-notice', data: { internal: true, outcomes: admitted.map(({ entry, kind, token }) => ({
         conversationId: String(entry.conversationId), task: threadTask(entry), kind, id: token, status: entry.state,
       })) } },

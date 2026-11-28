@@ -62,6 +62,32 @@ test.skipIf(process.platform !== 'linux')('compiled Bun verifies HTTPS and WSS a
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 60000);
 
+test.skipIf(process.platform !== 'linux')('direct standalone turns off Bun reporting in the native environment, not just JS', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kiln-native-env-'));
+  try {
+    const binary = join(dir, 'probe');
+    writeFileSync(join(dir, 'probe.ts'), `
+      import ${JSON.stringify(resolve('packages/kiln/src/systemCa.ts'))};
+      import { readFileSync } from 'node:fs';
+      // /proc records the environment passed to exec, independent of Bun's JS .env overlay.
+      const env = readFileSync('/proc/self/environ', 'utf8').split('\\0').filter(s =>
+        /^(DO_NOT_TRACK|BUN_CRASH_REPORT_URL|BUN_ENABLE_CRASH_REPORTING|NODE_USE_SYSTEM_CA)=/.test(s));
+      console.log(JSON.stringify([env.sort(), process.argv.slice(2)]));
+    `);
+    execFileSync(process.execPath, ['build', '--compile', '--define=KILN_STANDALONE=true', 'probe.ts', '--outfile', binary], { cwd: dir, timeout: 30000 });
+    writeFileSync(join(dir, '.env'), 'DO_NOT_TRACK=1\nBUN_ENABLE_CRASH_REPORTING=0\nBUN_CRASH_REPORT_URL=\nNODE_USE_SYSTEM_CA=0\n');
+    const probe = (extra: NodeJS.ProcessEnv = {}) => JSON.parse(execFileSync(binary, ['original', 'two words'], {
+      cwd: dir, env: { HOME: dir, ...extra }, encoding: 'utf8', timeout: 5000,
+    }));
+    const expected = [['BUN_CRASH_REPORT_URL=', 'BUN_ENABLE_CRASH_REPORTING=0', 'DO_NOT_TRACK=1', 'NODE_USE_SYSTEM_CA=0'], ['original', 'two words']];
+    expect(probe()).toEqual(expected);
+    const conflicting = { BUN_CRASH_REPORT_URL: 'ignored-test-value', BUN_ENABLE_CRASH_REPORTING: '1', DO_NOT_TRACK: '0' };
+    expect(probe(conflicting)).toEqual(expected);
+    writeFileSync(join(dir, '.env'), 'NODE_USE_SYSTEM_CA=0\n' + Object.entries(conflicting).map(([key, value]) => `${key}=${value}`).join('\n'));
+    expect(probe()).toEqual(expected);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 60000);
+
 test('the source Tinder entry keeps its script and arguments when no trust policy is inherited', () => {
   const env = { ...process.env };
   delete env.NODE_USE_SYSTEM_CA;

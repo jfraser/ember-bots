@@ -1,5 +1,4 @@
 import { createRegistry, type Registry } from "@earendil-works/pi-durable";
-import type { CodemodeNamespace } from "@earendil-works/pi-durable/codemode";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { Approvals } from "./approvals";
 import { Leftovers } from "./leftovers";
@@ -19,11 +18,6 @@ const Ask = {
   name: "ask",
   tools: [AskTool],
 } as const;
-
-export type HearthRegistryOptions = {
-  /** MCP server namespaces, so the `codemode` section groups their tools by server. */
-  namespaces?: readonly CodemodeNamespace[];
-};
 
 /**
  * Hearth's registry: code mode (`codemode`, `tool_search`, `scratchpad`), the built-in coding
@@ -47,17 +41,12 @@ export type HearthRegistryOptions = {
  * `home` is where the passive `known_agents` mirror (`agents.json`) lives; tests pass a temp
  * home so the section can be exercised without touching the real one.
  */
-export const hearthRegistry = (
-  home: string = hearthConfig().home,
-  options: HearthRegistryOptions = {}
-): Registry => {
+export const hearthRegistry = (home: string = hearthConfig().home): Registry => {
   const registry = createRegistry();
   // Before `Sessions`, so a refused spawn is blocked before the tool runs. The `session` tool checks
   // the same rules itself; this is the copy the model cannot talk its way past.
   registry.install(spawnGuard);
-  const codemode = hearthCodemodeExtensions({
-    ...(options.namespaces === undefined ? {} : { namespaces: options.namespaces }),
-  });
+  const codemode = hearthCodemodeExtensions();
   for (const extension of codemode.extensions) registry.install(extension);
   registry.install(CodingTools);
   // `view`: show an image file to a vision-capable model (pi-durable's `read` refuses images).

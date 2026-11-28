@@ -26,8 +26,7 @@ import { Buffer } from "node:buffer";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { defineTool, section, type ToolRegistration } from "@earendil-works/pi-durable";
-import type { CodemodeNamespace } from "@earendil-works/pi-durable/codemode";
+import { defineTool, section, type Extension, type Registry, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { lit, obj, oneOf, opt, str, type Schema } from "@earendil-works/pi-schema";
 import { gateTool } from "./approvals";
@@ -83,28 +82,18 @@ export type McpSummary = {
   }>;
 };
 
-/**
- * The `codemode` namespaces for the loaded servers: one per server whose tools are registered
- * individually (`<server>__<tool>`), so a script sees `tools.github_search(...)` grouped under
- * `github` and the `codemode` section prints them together. A collapsed server has one tool with
- * its own name and no prefix to group by, so it gets none.
- */
-export const mcpNamespaces = (summary: McpSummary): CodemodeNamespace[] =>
-  summary.servers
-    .filter((server) => server.tool === undefined && server.toolCount > 0)
-    .map((server) => ({
-      name: server.name,
-      prefix: `${server.name}_`,
-      description: `MCP server ${server.name}`,
-    }));
+// A configured server named "ask" must not replace the built-in ask extension in the registry.
+const serverExtensionName = (server: string): string => `mcp:${server}`;
 
 /** A prompt section stating the real MCP provenance, so the model doesn't invent it. */
-export const mcpSection = (summary: McpSummary) =>
+const mcpSection = (summary: McpSummary) =>
   section(
     "mcp_servers",
-    () => {
-      if (summary.servers.length === 0) return undefined;
-      const lines = summary.servers.map((server) =>
+    ({ agent }) => {
+      const selected = new Set(agent.extensions.map(({ name }) => name));
+      const servers = summary.servers.filter(({ name }) => selected.has(serverExtensionName(name)));
+      if (servers.length === 0) return undefined;
+      const lines = servers.map((server) =>
         server.tool
           ? `- ${server.tool}: ${server.actions ?? 0} action(s) via \`${server.command}\``
           : `- ${server.name}: ${server.toolCount} tool(s) via \`${server.command}\``
@@ -443,15 +432,17 @@ const buildCollapsedTool = (
 };
 
 /**
- * Spawn every configured server and build one Hearth tool per MCP tool, namespaced
- * `<server>__<tool>`. Servers that fail to start are logged and skipped. `close()` kills them.
+ * Spawn each server and register its tools on its own extension. This is the source of code-mode
+ * ownership, not a guess from the tool name: `tools.browser` can belong to `playwright`. A server
+ * that successfully lists no tools still declares a namespace; failed servers are not advertised.
  */
-export const buildMcpTools = async (
+export const installMcpExtensions = async (
+  registry: Registry,
   config: McpConfig,
   configPath = ""
-): Promise<{ tools: ToolRegistration[]; close: () => void; summary: McpSummary }> => {
+): Promise<{ close: () => void; summary: McpSummary }> => {
   const clients: McpClient[] = [];
-  const tools: ToolRegistration[] = [];
+  const extensions: Extension[] = [];
   const servers: McpSummary["servers"] = [];
   for (const [server, settings] of Object.entries(config.mcpServers)) {
     if (!settings?.command) continue;
@@ -459,7 +450,8 @@ export const buildMcpTools = async (
       const client = new McpClient(settings.command, settings.args ?? [], settings.env);
       clients.push(client);
       await client.initialize();
-      const listed = (await client.listTools()) as McpToolInfo[];
+      const listed = await client.listTools();
+      const tools: ToolRegistration[] = [];
       const command = [settings.command, ...(settings.args ?? [])].join(" ");
       if (settings.tool) {
         // One action-dispatch tool instead of one tool per MCP tool (e.g. Playwright's 25 → `browser`).
@@ -470,7 +462,6 @@ export const buildMcpTools = async (
           `[hearth] mcp server ${server}: ${collapsed.actionCount} action(s) exposed as \`${settings.tool}\` (from ${configPath || "mcp.json"})`
         );
       } else {
-        let count = 0;
         for (const tool of listed) {
           tools.push(
             gateTool(
@@ -495,14 +486,39 @@ export const buildMcpTools = async (
               )
             )
           );
-          count += 1;
         }
-        servers.push({ name: server, toolCount: count, command });
-        console.log(`[hearth] mcp server ${server}: ${count} tool(s) registered (from ${configPath || "mcp.json"})`);
+        servers.push({ name: server, toolCount: tools.length, command });
+        console.log(`[hearth] mcp server ${server}: ${tools.length} tool(s) registered (from ${configPath || "mcp.json"})`);
       }
+      extensions.push({
+        name: serverExtensionName(server),
+        namespace: { name: server, description: `MCP server ${server}` },
+        tools,
+      });
     } catch (error) {
       console.error(`[hearth] mcp server ${server} failed:`, error instanceof Error ? error.message : error);
     }
   }
-  return { tools, close: () => clients.forEach((client) => client.close()), summary: { configPath, servers } };
+  const summary = { configPath, servers };
+  if (servers.length) extensions.push({ name: "mcp", sections: [mcpSection(summary)] });
+  const close = () => clients.forEach((client) => client.close());
+  try {
+    // The SDK permits overrides between extensions: execution would use the last tool, but
+    // discovery would name the first tool's namespace. Refuse an ambiguous dispatch name.
+    const owners = new Map(registry.snapshot().tools().map(({ tool, extension }) => [tool.name, extension.name]));
+    for (const extension of extensions) {
+      for (const { name } of extension.tools ?? []) {
+        const owner = owners.get(name);
+        if (owner !== undefined) {
+          throw new Error(`Both ${owner} and ${extension.name} expose '${name}'. Choose distinct tool names in ${configPath || "mcp.json"}.`);
+        }
+        owners.set(name, extension.name);
+      }
+    }
+    for (const extension of extensions) registry.install(extension);
+  } catch (error) {
+    close();
+    throw error;
+  }
+  return { summary, close };
 };

@@ -418,33 +418,33 @@ describe("scheduler conversations and zones", () => {
     await harness.waitForIdle(context);
   }, 20_000);
 
-  test("submit or setAutoAccept failure after creating a session archives the orphan and retries without consuming lastRunAt", async () => {
+  test("admission failure after creating a session archives the orphan and retries without consuming lastRunAt", async () => {
     const dueAt = Date.now() - 5_000;
     const created = await createScheduledTask(harness, {
       model: { provider: faux.getModel().provider, modelId: faux.getModel().id },
-      name: "Retry after submit failure",
+      name: "Retry after admission failure",
       prompt: "Eventually runs cleanly",
       schedule: { kind: "once", at: dueAt },
       enabled: true,
       cwd: home,
     });
 
-    // 1. Fault `conversation.submit` after `createConversation` and `setAutoAccept` succeeded.
+    // 1. Fault `conversation.admit` after `createConversation` and `setAutoAccept` succeeded.
     const originalConversation = harness.conversation.bind(harness);
-    let failSubmitOnce = true;
+    let failAdmitOnce = true;
     let orphanId: ConversationId | undefined;
     const faultyHarness: Harness = new Proxy(harness, {
       get(target, prop, receiver) {
         if (prop === "conversation") {
           return async (id: ConversationId, ctx = context) => {
             const conv = await originalConversation(id, ctx);
-            if (!conv || !failSubmitOnce) return conv;
+            if (!conv || !failAdmitOnce) return conv;
             orphanId = id;
             return new Proxy(conv, {
               get(cTarget, cProp, cReceiver) {
-                if (cProp === "submit" && failSubmitOnce) {
+                if (cProp === "admit" && failAdmitOnce) {
                   return async () => {
-                    failSubmitOnce = false;
+                    failAdmitOnce = false;
                     throw new Error("Kiln could not admit the scheduled prompt right now.");
                   };
                 }

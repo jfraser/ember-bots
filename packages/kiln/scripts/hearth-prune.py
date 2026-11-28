@@ -182,6 +182,11 @@ ACTIVE_DOC_KINDS = (
     "pi.live",
     "hearth.stop-queue",
 )
+# Pi Durable stores the indexed document kind as a JSON string (e.g. '"pi.inbox"').
+# Match both encodings, then pass the logical kind to the policy below.
+ACTIVE_KIND_BY_STORED = {
+    stored: kind for kind in ACTIVE_DOC_KINDS for stored in (kind, json.dumps(kind))
+}
 
 
 def _doc_has_active_state(kind: str, conn: sqlite3.Connection, doc_id: int) -> bool:
@@ -238,14 +243,14 @@ def conversation_has_live_work(conn: sqlite3.Connection, cid: int) -> bool:
         return True
     tables = {r[0] for r in conn.execute("select name from sqlite_master where type = 'table'")}
     if "documents" in tables and "document_revisions" in tables:
-        placeholders = ",".join("?" for _ in ACTIVE_DOC_KINDS)
+        placeholders = ",".join("?" for _ in ACTIVE_KIND_BY_STORED)
         docs = conn.execute(
             f"select id, kind from documents where scope_kind = 'conversation' and owner_id = ? "
             f"and retired_at is null and kind in ({placeholders})",
-            (cid, *ACTIVE_DOC_KINDS),
+            (cid, *ACTIVE_KIND_BY_STORED),
         ).fetchall()
-        for doc_id, kind in docs:
-            if _doc_has_active_state(kind, conn, doc_id):
+        for doc_id, stored_kind in docs:
+            if _doc_has_active_state(ACTIVE_KIND_BY_STORED[stored_kind], conn, doc_id):
                 return True
     return False
 

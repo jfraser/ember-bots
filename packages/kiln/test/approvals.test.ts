@@ -21,7 +21,7 @@ import {
   requiresScheduleApproval,
   setAutoAccept,
 } from "../src/approvals";
-import { buildMcpTools, mcpNamespaces, mcpSection } from "../src/mcp";
+import { installMcpExtensions } from "../src/mcp";
 import { hearthRegistry } from "../src/registry";
 import { ScheduleTool } from "../src/schedule";
 import { listScheduledTasks } from "../src/scheduler";
@@ -424,7 +424,9 @@ describe("S1 privilege-escalation gates (schedule, agents, MCP, codemode)", () =
     const home = await mkdtemp(join(tmpdir(), "hearth-approvals-codemode-"));
     const here = dirname(fileURLToPath(import.meta.url));
     const mcpFixture = join(here, "fixtures", "faux-mcp.ts");
-    const mcp = await buildMcpTools(
+    const registry = hearthRegistry(home);
+    const mcp = await installMcpExtensions(
+      registry,
       { mcpServers: { faux: { command: "bun", args: ["run", mcpFixture] } } },
       join(home, "mcp.json")
     );
@@ -444,8 +446,6 @@ describe("S1 privilege-escalation gates (schedule, agents, MCP, codemode)", () =
     ]);
     const models = createModels();
     models.setProvider(faux.provider);
-    const registry = hearthRegistry(home, { namespaces: mcpNamespaces(mcp.summary) });
-    registry.install({ name: "mcp", tools: mcp.tools, sections: [mcpSection(mcp.summary)] });
     const harness = await Harness.open(new MemoryStorage(), { models, registry }, context);
     harness.resume();
     try {

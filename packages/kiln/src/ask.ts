@@ -1,5 +1,4 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Context } from "@earendil-works/chord";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { createQuestion, listQuestions, withdrawQuestion } from "./questions";
 import {

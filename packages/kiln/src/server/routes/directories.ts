@@ -280,7 +280,7 @@ export const handleDirectoryRoutes = async (ctx: RouteContext): Promise<Response
         if (!prior && stopQueue.pending && !wasBusy && meta.stoppedAt === stopQueue.pending.stoppedAt) {
           throw finishHandoff;
         }
-        const submissionId = await handle.submit(tx, draft);
+        const submissionId = await handle.admit(tx, draft);
         if (!prior) {
           await settleStopStateOnInputInTx(tx, targetId, {
             submissionId,

@@ -180,6 +180,9 @@ describe('starting (or adopting) the local harness', () => {
 
   test.each([undefined, '0'])('it starts the binary with the selected CA policy (%s), home, port and no build watcher', async (policy) => {
     const original = process.env.NODE_USE_SYSTEM_CA;
+    const mixedKey = 'Bun_Crash_Report_Url';
+    const priorUrl = process.env[mixedKey];
+    process.env[mixedKey] = 'ignored-test-value';
     if (policy === undefined) delete process.env.NODE_USE_SYSTEM_CA;
     else process.env.NODE_USE_SYSTEM_CA = policy;
     try {
@@ -211,8 +214,12 @@ describe('starting (or adopting) the local harness', () => {
         expect(state.url).toBe('http://127.0.0.1:3002');
       }
       expect(argv?.command).toBe(path.join(binaryDir, 'kiln'));
-      expect(argv?.args).toEqual([]);
+      expect(argv?.args).toEqual(['--kiln-native-env-ready']);
       const env = (argv?.options.env ?? {}) as Record<string, string>;
+      expect(env.BUN_ENABLE_CRASH_REPORTING).toBe('0');
+      expect(env.DO_NOT_TRACK).toBe('1');
+      expect(env.BUN_CRASH_REPORT_URL).toBe('');
+      expect(env[mixedKey]).toBeUndefined();
       expect(env.NODE_USE_SYSTEM_CA).toBe(policy ?? '1');
       expect(env.HEARTH_HOME).toBe(home);
       expect(env.HEARTH_PORT).toBe('3002');
@@ -222,6 +229,8 @@ describe('starting (or adopting) the local harness', () => {
       expect(fs.existsSync(path.join(home, 'ember-harness.lock'))).toBe(true);
       expect(localHarnessNotice(state)).toBeNull();
     } finally {
+      if (priorUrl === undefined) delete process.env[mixedKey];
+      else process.env[mixedKey] = priorUrl;
       if (original === undefined) delete process.env.NODE_USE_SYSTEM_CA;
       else process.env.NODE_USE_SYSTEM_CA = original;
     }

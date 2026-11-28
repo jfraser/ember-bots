@@ -43,8 +43,8 @@ export class DailyUpdateChecks {
         const jitter = Number.isFinite(random) ? Math.floor(Math.max(0, Math.min(1, random)) * UPDATE_CHECK_JITTER_MS) : 0;
         await this.options.recordAttempt(now, now + UPDATE_CHECK_INTERVAL_MS + jitter);
       } catch { if (!manual) return undefined; }
-      if (this.disposed || (!manual && !this.options.enabled())) return undefined;
-      if (!manual && this.options.busy?.()) {
+      if (this.disposed) return undefined;
+      if (!manual && (!this.options.enabled() || this.options.busy?.())) {
         try { await this.options.recordAttempt(restoreLast, restoreNext); } catch { /* Best-effort rollback of skipped window. */ }
         return undefined;
       }

@@ -1,5 +1,4 @@
-import { withoutAbortSignal } from "@earendil-works/chord/context";
-import type { Context } from "@earendil-works/chord";
+import { withoutAbortSignal, type Context } from "@earendil-works/chord/context";
 import {
   configure,
   defineDoc,

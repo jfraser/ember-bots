@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { generateToken } from '../packages/kiln/src/token';
+import { bunReportingOff, nativeEnvArg, withoutBunReporting } from '../packages/kiln/src/bunReporting';
 
 /**
  * Tinder (`ember` / `tinder`) — launcher and setup CLI for Ember & Kiln.
@@ -26,7 +27,7 @@ export const buildServeEnv = (
   flags: Pick<CliFlags, 'home' | 'port' | 'workspace' | 'bind'>,
   baseEnv: NodeJS.ProcessEnv = process.env
 ): NodeJS.ProcessEnv => ({
-  ...baseEnv,
+  ...withoutBunReporting(baseEnv),
   NODE_USE_SYSTEM_CA: kilnSystemCA(baseEnv),
   HEARTH_HOME: flags.home,
   EMBER_HOME: flags.home,
@@ -206,7 +207,7 @@ export const generateServiceConfig = (opts: ServiceConfigOptions): string => {
   }
   const command = opts.launchCommand ?? (opts.harnessDir
     ? [process.execPath, 'run', path.join(opts.harnessDir, 'src', 'index.ts')]
-    : [process.execPath, ...(compiled ? [] : [fileURLToPath(import.meta.url)]), 'serve']);
+    : [process.execPath, compiled ? nativeEnvArg : fileURLToPath(import.meta.url), 'serve']);
   const systemdQuote = (value: string) => '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%') + '"';
   const xml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
@@ -223,6 +224,7 @@ export const generateServiceConfig = (opts: ServiceConfigOptions): string => {
       `Environment=${systemdQuote(`EMBER_HOME=${opts.homeDir}`)}`,
       `Environment=${systemdQuote(`HEARTH_HOME=${opts.homeDir}`)}`,
       `Environment="NODE_USE_SYSTEM_CA=${kilnSystemCA()}"`,
+      ...Object.entries(bunReportingOff).map(([key, value]) => `Environment="${key}=${value}"`),
       `Environment="HEARTH_PORT=${opts.port}"`,
       `Environment=${systemdQuote(`HEARTH_BIND=${opts.bind ?? '127.0.0.1'}`)}`,
       `Environment=${systemdQuote(`HEARTH_WORKSPACE=${opts.workspaceDir}`)}`,
@@ -254,6 +256,7 @@ export const generateServiceConfig = (opts: ServiceConfigOptions): string => {
       '    <dict>',
       '      <key>NODE_USE_SYSTEM_CA</key>',
       `      <string>${kilnSystemCA()}</string>`,
+      ...Object.entries(bunReportingOff).flatMap(([key, value]) => [`      <key>${key}</key>`, `      <string>${value}</string>`]),
       '      <key>EMBER_HOME</key>',
       `      <string>${xml(opts.homeDir)}</string>`,
       '      <key>HEARTH_HOME</key>',
@@ -282,6 +285,7 @@ export const generateServiceConfig = (opts: ServiceConfigOptions): string => {
   const ps = (value: string) => "'" + value.replace(/'/g, "''") + "'";
   const runner = [
     `$env:NODE_USE_SYSTEM_CA = ${ps(kilnSystemCA())}`,
+    ...Object.entries(bunReportingOff).map(([key, value]) => `$env:${key} = ${ps(value)}`),
     `$env:EMBER_HOME = ${ps(opts.homeDir)}`,
     `$env:HEARTH_HOME = ${ps(opts.homeDir)}`,
     `$env:HEARTH_PORT = ${ps(String(opts.port))}`,

@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {
+  buildServeEnv,
   ensureDefaultAgentsMd,
   ensureHarnessToken,
   generateDefaultAgentsMd,
@@ -200,6 +201,22 @@ describe('Tinder / Ember CLI', () => {
   });
 });
 
+
+test('foreground and service launches disable native Bun reporting before startup', () => {
+  const base = { BUN_CRASH_REPORT_URL: 'ignored', Bun_Crash_Report_Url: 'mixed', BUN_ENABLE_CRASH_REPORTING: '1', Do_Not_Track: '0', OTHER: 'keep' };
+  const env = buildServeEnv(parseArgs(['serve']).flags, base);
+  const off = { BUN_CRASH_REPORT_URL: '', BUN_ENABLE_CRASH_REPORTING: '0', DO_NOT_TRACK: '1' };
+  expect(env).toMatchObject({ ...off, OTHER: 'keep' });
+  expect(env.Bun_Crash_Report_Url).toBeUndefined();
+  expect(env.Do_Not_Track).toBeUndefined();
+  expect(base.BUN_CRASH_REPORT_URL).toBe('ignored');
+  const config = (platform: 'linux' | 'darwin' | 'win32') => generateServiceConfig({ platform, homeDir: '/hearth', workspaceDir: '/workspace', port: 3002 });
+  for (const [key, value] of Object.entries(off)) {
+    expect(config('linux')).toContain(`Environment="${key}=${value}"`);
+    expect(config('darwin')).toMatch(new RegExp(`<key>${key}</key>\\s*<string>${value}</string>`));
+    expect(config('win32')).toContain(`$env:${key} = ''${value}''`);
+  }
+});
 
 test('standalone services launch Tinder itself with the selected port, without a checkout', () => {
   for (const platform of ['linux', 'darwin', 'win32'] as const) {

@@ -1,4 +1,4 @@
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { bool, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import {
   configure,
@@ -587,7 +587,7 @@ export const submitCrewMessage = async (
     const wasFailed = Boolean(liveBefore.runFailure);
     await rearmWorker(tx, owner.conversationId, owner.key, entry.conversationId, Date.now());
     const direction = current.taskLifecycle === "explicit" ? message + "\n\nTask assignment version: " + threadTask(current) + ". Complete or report only this version; use session status without a name to review it." : message;
-    const submissionId = await handle.submit(tx, { type: "input", content: direction,
+    const submissionId = await handle.admit(tx, { type: "input", content: direction,
       whenBusy: followUp ? "followUp" : "steer", requestId });
     if (!prior) {
       await settleStopStateOnInputInTx(tx, entry.conversationId, {

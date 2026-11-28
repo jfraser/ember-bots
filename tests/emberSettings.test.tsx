@@ -7,6 +7,30 @@ import type { EmberSettings, EmberSettingsPatch } from '../src/types';
 import { withTestRoot } from './fixtures/reactRoot';
 
 describe('useEmberSettings concurrency and ref consistency', () => {
+  test('explicit update consent stays separate from an unacknowledged avatar allocation', async () => {
+    await withTestRoot(async ({ render, act, window: win }) => {
+      const sent: EmberSettingsPatch[] = [];
+      win.ember = { setSettings: async (patch: EmberSettingsPatch) => {
+        sent.push(patch);
+        // The response doesn't acknowledge the allocation; it must survive for another write.
+        return DEFAULT_SETTINGS;
+      } };
+      let hook!: ReturnType<typeof useEmberSettings>;
+      function Harness() {
+        hook = useEmberSettings({ onError: () => {}, onBeforeSave: () => {} });
+        return null;
+      }
+      await render(<Harness />);
+      const avatarAssignments = { chat: { colorIndex: 2, shapeSeed: 'original' } };
+      await act(async () => {
+        await hook.updateSettings({ avatarAssignments });
+        await hook.updateSettings({ updateCheckConsent: 'declined' });
+        await hook.updateSettings({ splitView: true });
+      });
+      expect(sent).toEqual([{ avatarAssignments }, { updateCheckConsent: 'declined' }, { splitView: true, avatarAssignments }]);
+    });
+  });
+
   test('refreshHarnessSettings updates settingsRef.current immediately before subsequent optimistic writes', async () => {
     await withTestRoot(async ({ render, act, window: win }) => {
       let storedState: EmberSettings = {

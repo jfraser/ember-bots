@@ -7,6 +7,7 @@ const state = { localReady: true, canRotate: true, remoteReady: false, targetIns
 
 test('privacy and support conclude setup without changing its earlier steps', () => {
   const steps = stepsFor(state);
+  expect(stepsFor(state, true).at(-1)?.id).toBe('privacy');
   expect(steps.at(-1)?.id).toBe('privacy');
   expect(steps.at(-2)?.id).toBe('first-agent');
   expect(stepStates(state).privacy.kind).toBe('pending');
@@ -17,7 +18,8 @@ test('privacy promise names the recipient and distinguishes provider and network
   expect(html).toContain('Ember doesn’t send us analytics, crash reports, or bug reports');
   expect(html).toContain('unless you tell us');
   expect(html).toContain('Your chosen AI provider receives the messages');
-  expect(html).toContain('updates and model catalogues');
+  expect(html).toMatch(/model catalogues over the network/i);
+  expect(html).toMatch(/only checks GitHub.*when you ask or turn on automatic checks/i);
   expect(html).toMatch(/settings.*activity summaries.*model-usage statistics/s);
   expect(html).toMatch(/local records.*sent to us/s);
   expect(html).toContain('Other than that, we track nothing');

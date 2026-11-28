@@ -11,8 +11,7 @@
  * they survive restarts and apply on every device that shares the storage. Matching is a
  * case-insensitive substring test over the message text.
  */
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Context } from "@earendil-works/chord";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import { defineDoc, type ConversationId, type EntryDraft, type Harness } from "@earendil-works/pi-durable";
 

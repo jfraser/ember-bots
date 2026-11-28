@@ -166,7 +166,7 @@ export const handleConversationAction = async (
           if (applyImmediately) {
             await configure(tx, conversationId, sendConfig);
           }
-          const submissionId = await conversation.submit(tx, toPlace);
+          const submissionId = await conversation.admit(tx, toPlace);
           if (draft.type === "input" && !prior && sendConfig !== undefined && !applyImmediately) {
             const queueConfig = await tx.doc(QueueConfigDoc, conversationId);
             queueConfig.items[String(submissionId)] = sendConfig;

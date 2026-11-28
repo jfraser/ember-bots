@@ -30,7 +30,7 @@ const handle = (line: string): void => {
       jsonrpc: "2.0",
       id: message.id,
       result: {
-        tools: [
+        tools: process.argv.includes("--empty") ? [] : [
           {
             name: "echo",
             description: "Echo the given text",

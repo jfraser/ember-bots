@@ -283,7 +283,7 @@ export type PiEntry = {
 export type PiToolSlot = {
   callId?: string;
   name?: string;
-  status?: 'pending' | 'running' | 'done';
+  status?: 'pending' | 'running' | 'sleeping' | 'waiting' | 'done';
   output?: string;
   details?: unknown;
 };
@@ -302,7 +302,7 @@ export type PiNestedToolSlot = {
   name?: string;
   args?: unknown;
   arguments?: unknown;
-  status?: 'pending' | 'running' | 'done' | 'ok' | 'error' | 'cancelled';
+  status?: PiToolSlot['status'] | 'ok' | 'error' | 'cancelled';
   durationMs?: number;
   output?: string;
   error?: string;
@@ -359,7 +359,9 @@ const isInterruptedToolResult = (output: string, isError: boolean): boolean =>
   isError && /\[error\]\s+Tool .+ was (aborted|interrupted)\b/i.test(output);
 
 const toolStatusFromSlot = (status: string | undefined, isError: boolean): ToolStatus => {
-  if (status === 'running' || status === 'pending') return status === 'pending' ? 'pending' : 'running';
+  // Parked calls have not produced a result; keep the row open for its eventual settlement.
+  if (status === 'pending' || status === 'sleeping' || status === 'waiting') return 'pending';
+  if (status === 'running') return 'running';
   return isError ? 'error' : 'completed';
 };
 
@@ -384,7 +386,7 @@ const nestedArgsText = (value: unknown): string => {
 /**
  * A nested call's status, in Ember's wording.
  *
- * A live slot reports `pending`/`running`/`done` and puts the outcome in `summary`; a settled
+ * A live slot reports its progress (including parks) and puts the outcome in `summary`; a settled
  * `details.calls` entry reports `running`/`ok`/`error`/`cancelled` directly. A finished slot whose
  * summary says it failed is an error, not a success — the live shape carries no error status of
  * its own.
@@ -393,7 +395,7 @@ const nestedStatusOf = (raw: Record<string, unknown>): NestedToolCall['status'] 
   const status = typeof raw.status === 'string' ? raw.status : undefined;
   const summary = asRecord(raw.summary);
   if (status === 'error' || status === 'cancelled' || status === 'ok' || status === 'running') return status;
-  if (status === 'pending') return 'running';
+  if (status === 'pending' || status === 'sleeping' || status === 'waiting') return 'running';
   return summary?.isError === true ? 'error' : 'ok';
 };
 

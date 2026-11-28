@@ -5,15 +5,15 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { createRegistry, Harness, MemoryStorage } from '@earendil-works/pi-durable';
+import { CodemodeStoreDoc } from '@earendil-works/pi-durable/codemode';
+import { hearthCodemodeExtensions } from '../src/codemode';
 import { AutoAcceptDoc, pendingApprovals, replyApproval, setAutoAccept } from '../src/approvals';
 import {
   actionNameOf,
-  buildMcpTools,
+  installMcpExtensions,
   commonActionPrefix,
   isReadOnlyMcpTool,
   mcpContentToHearth,
-  mcpNamespaces,
-  mcpSection,
   readMcpConfig,
 } from '../src/mcp';
 
@@ -34,12 +34,15 @@ test('readMcpConfig tolerates a missing or malformed file', () => {
   expect(readMcpConfig(join(here, 'does-not-exist.json'))).toEqual({ mcpServers: {} });
 });
 
-test('buildMcpTools spawns a server, registers its tools, and calls one', async () => {
-  const { tools, close, summary } = await buildMcpTools(
+test('installMcpExtensions spawns a server, registers its tools, and calls one', async () => {
+  const registry = createRegistry();
+  const { close, summary } = await installMcpExtensions(
+    registry,
     { mcpServers: { faux: { command: 'bun', args: ['run', fixture] } } },
     '/tmp/mcp.json'
   );
   try {
+    const tools = registry.snapshot().tools().map(({ tool }) => tool);
     expect(tools.map((tool) => tool.name)).toEqual(['faux__echo']);
     expect(summary).toEqual({
       configPath: '/tmp/mcp.json',
@@ -56,6 +59,65 @@ test('buildMcpTools spawns a server, registers its tools, and calls one', async 
     close();
   }
 }, 20_000);
+
+test('code mode discovers selected servers, their exact tools (including aliases), and empty namespaces', async () => {
+  const registry = createRegistry();
+  const cm = hearthCodemodeExtensions({ env: {} });
+  for (const extension of cm.extensions) registry.install(extension);
+  const server = { command: 'bun', args: ['run', fixture] };
+  const mcp = await installMcpExtensions(registry, { mcpServers: {
+    shop: server,
+    playwright: { command: 'bun', args: ['run', browserFixture], tool: 'shop_browser' },
+    waiting: { ...server, args: ['run', fixture, '--empty'] },
+    hidden: server,
+  } });
+  const faux = fauxProvider();
+  let catalog = '', provenance = '';
+  faux.setResponses([
+    ({ messages }) => {
+      for (const message of messages) if (message.role === 'system') {
+        catalog += message.sections?.codemode ?? '';
+        provenance += message.sections?.mcp_servers ?? '';
+      }
+      return fauxAssistantMessage([fauxToolCall('codemode', { code: `
+        for (const server of ['shop', 'playwright', 'waiting']) {
+          store(server, (await describeNamespace(server)).tools);
+        }
+        const matches = await searchTools('browser', { namespace: 'playwright' });
+        store('search', matches.map(({ name }) => name));
+      ` })], { stopReason: 'toolUse' });
+    },
+    fauxAssistantMessage('Found them.'),
+  ]);
+  const models = createModels();
+  models.setProvider(faux.provider);
+  const harness = await Harness.open(new MemoryStorage(), { models, registry }, BACKGROUND_CONTEXT);
+  try {
+    const hidden = registry.snapshot().extension('mcp:hidden')!;
+    const conv = await harness.root(BACKGROUND_CONTEXT, { agent: {
+      model: { provider: 'faux', modelId: 'faux-1' }, extensions: { remove: [hidden] },
+    } });
+    await (await conv.submit({ type: 'input', content: 'discover our MCP tools' }, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT);
+    const found = await harness.snapshot(CodemodeStoreDoc, conv.id, BACKGROUND_CONTEXT);
+    expect(found?.values).toEqual({ shop: ['shop__echo'], playwright: ['shop_browser'], waiting: [], search: ['shop_browser'] });
+    expect(catalog).toContain('## waiting\nMCP server waiting');
+    expect(catalog).not.toContain('## hidden');
+    expect(provenance).toContain('shop_browser:');
+    expect(provenance).not.toContain('hidden:');
+  } finally {
+    await harness.close(BACKGROUND_CONTEXT);
+    cm.close();
+    mcp.close();
+  }
+}, 20_000);
+
+test('rejects ambiguous MCP aliases before any server is installed', async () => {
+  const registry = createRegistry();
+  const settings = { command: 'bun', args: ['run', fixture], tool: 'search' };
+  await expect(installMcpExtensions(registry, { mcpServers: { docs: settings, issues: settings } }))
+    .rejects.toThrow(/mcp:docs.*mcp:issues.*search/);
+  expect(registry.snapshot().tools()).toHaveLength(0);
+});
 
 test('commonActionPrefix/actionNameOf strip the shared tool-name prefix', () => {
   expect(commonActionPrefix(['browser_navigate', 'browser_click', 'browser_take_screenshot'])).toBe('browser_');
@@ -79,18 +141,6 @@ test('isReadOnlyMcpTool trusts annotations.readOnlyHint and the config overrides
   );
 });
 
-test('mcpNamespaces groups each non-collapsed server by its `<server>_` prefix', () => {
-  const namespaces = mcpNamespaces({
-    configPath: '/tmp/mcp.json',
-    servers: [
-      { name: 'github', toolCount: 3, command: 'gh-mcp' },
-      { name: 'playwright', toolCount: 1, command: 'npx playwright', tool: 'browser', actions: 25 },
-      { name: 'broken', toolCount: 0, command: 'nope' },
-    ],
-  });
-  expect(namespaces).toEqual([{ name: 'github', prefix: 'github_', description: 'MCP server github' }]);
-});
-
 test('mcpContentToHearth forwards image parts (stripping data URL prefix and gating size) and text, stringifies the rest', () => {
   expect(
     mcpContentToHearth([
@@ -109,19 +159,20 @@ test('mcpContentToHearth forwards image parts (stripping data URL prefix and gat
   ]);
 });
 
-test('buildMcpTools collapses a server into one action-dispatch tool', async () => {
-  const { tools, close, summary } = await buildMcpTools(
+test('installMcpExtensions collapses a server into one action-dispatch tool', async () => {
+  const registry = createRegistry();
+  const { close, summary } = await installMcpExtensions(
+    registry,
     { mcpServers: { playwright: { command: 'bun', args: ['run', browserFixture], tool: 'browser', exclude: ['drop'] } } },
     '/tmp/mcp.json'
   );
   try {
+    const tools = registry.snapshot().tools().map(({ tool }) => tool);
     expect(tools.map((tool) => tool.name)).toEqual(['browser']);
     expect(summary).toEqual({
       configPath: '/tmp/mcp.json',
       servers: [{ name: 'playwright', toolCount: 1, command: `bun run ${browserFixture}`, tool: 'browser', actions: 3 }],
     });
-    // A collapsed server exposes its actions, not `<server>__<tool>` names, so nothing groups by prefix.
-    expect(mcpNamespaces(summary)).toEqual([]);
     expect(tools[0].callers).toEqual(['model', 'tools']);
     // Clicking is not a read: the dispatcher must not rerun after a restart.
     expect(tools[0].replay).toBe('unsafe');
@@ -149,7 +200,9 @@ test('buildMcpTools collapses a server into one action-dispatch tool', async () 
 }, 20_000);
 
 test('a read-only collapsed server is replay-safe', async () => {
-  const { tools, close } = await buildMcpTools(
+  const registry = createRegistry();
+  const { close } = await installMcpExtensions(
+    registry,
     {
       mcpServers: {
         playwright: { command: 'bun', args: ['run', browserFixture], tool: 'browser', exclude: ['drop'], readOnly: true },
@@ -158,6 +211,7 @@ test('a read-only collapsed server is replay-safe', async () => {
     '/tmp/mcp.json'
   );
   try {
+    const tools = registry.snapshot().tools().map(({ tool }) => tool);
     expect(tools[0].replay).toBe('safe');
   } finally {
     close();
@@ -165,7 +219,9 @@ test('a read-only collapsed server is replay-safe', async () => {
 }, 20_000);
 
 test('non-YOLO MCP tool calls park in ApprovalsDoc until approved, and YOLO calls run immediately', async () => {
-  const mcp = await buildMcpTools(
+  const registry = createRegistry();
+  const mcp = await installMcpExtensions(
+    registry,
     {
       mcpServers: {
         faux: { command: 'bun', args: ['run', fixture] },
@@ -185,8 +241,6 @@ test('non-YOLO MCP tool calls park in ApprovalsDoc until approved, and YOLO call
   ]);
   const models = createModels();
   models.setProvider(faux.provider);
-  const registry = createRegistry();
-  registry.install({ name: 'mcp', tools: mcp.tools, sections: [mcpSection(mcp.summary)] });
   const harness = await Harness.open(new MemoryStorage(), { models, registry }, BACKGROUND_CONTEXT);
   try {
     const conv = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: 'faux', modelId: 'faux-1' } } });

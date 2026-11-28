@@ -1,5 +1,5 @@
-import type { Context } from "@earendil-works/chord";
-import type { ToolExecutionApi, ToolExecutionResult, ToolRegistration } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
+import type { ToolRegistration } from "@earendil-works/pi-durable";
 
 /**
  * Making a step interruptible.
@@ -74,6 +74,6 @@ export const raceAbort = async <T,>(
  */
 export const withAbortRace = (tool: ToolRegistration): ToolRegistration => ({
   ...tool,
-  execute: (args: unknown, api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult> =>
+  execute: (args, api, context) =>
     raceAbort(Promise.resolve(tool.execute(args, api, context)), context),
 });

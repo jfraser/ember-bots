@@ -13,10 +13,10 @@ class MockUpdater extends EventEmitter implements Updater {
   downloadUpdate: Updater['downloadUpdate'] = async () => ['update.zip'];
 }
 const enabled = updateEligibility({ packaged: true, canary: false, stableDistribution: true, version: '1.1.0', platform: 'darwin' });
-function setup(updater = new MockUpdater()) {
+function setup(updater = new MockUpdater(), automaticChecksAllowed: () => boolean = () => false) {
   const states: UpdateSnapshot[] = [];
   let restarts = 0;
-  const controller = new UpdateController(updater, '1.1.0', enabled, state => states.push(state), () => restarts++);
+  const controller = new UpdateController(updater, '1.1.0', enabled, state => states.push(state), () => restarts++, undefined, automaticChecksAllowed);
   return { updater, states, controller, restarted: () => restarts };
 }
 
@@ -203,7 +203,7 @@ describe('desktop update controller', () => {
     expect(main).toContain("ipcMain.handle('ember:updates:state', (event)");
     expect(main).toContain("ipcMain.handle('ember:updates:action', (event, action: unknown)");
     expect(main).toContain('assertTrustedSender(event);');
-    expect(main).toContain("!['check', 'download', 'restart'].includes(String(action))");
+    expect(main).toContain("action !== 'check' && action !== 'download' && action !== 'restart'");
     expect(preload).toContain('desktopUpdates: true');
     expect(preload).toContain("ipcRenderer.invoke('ember:updates:state')");
     expect(preload).toContain("ipcRenderer.invoke('ember:updates:action', action)");
@@ -212,7 +212,7 @@ describe('desktop update controller', () => {
 });
 
 test('automatic update failures and no-update checks stay quiet; available updates still notify', async () => {
-  const { controller, updater, states } = setup();
+  const { controller, updater, states } = setup(new MockUpdater(), () => true);
   updater.checkForUpdates = async () => { throw new Error('offline'); };
   await controller.action('check', true);
   expect(controller.snapshot().phase).toBe('idle');
@@ -255,4 +255,37 @@ test('exposes isBusy while downloading so automatic daily checks can defer witho
   await downloading;
   expect(controller.isBusy()).toBe(false);
   expect(controller.snapshot().phase).toBe('downloaded');
+});
+
+test('the updater request gate is closed outside an action; quiet checks must stay authorized', async () => {
+  let allowed = false, calls = 0;
+  const { controller, updater } = setup(new MockUpdater(), () => allowed);
+  let finish!: () => void;
+  updater.checkForUpdates = async () => { calls++; await new Promise<void>(r => { finish = r; }); return null; };
+  await controller.action('check', true);
+  expect(calls).toBe(0);
+  allowed = true;
+  expect(controller.requestAllowed()).toBe(false);
+  const automatic = controller.action('check', true);
+  expect(calls).toBe(1);
+  expect(controller.requestAllowed()).toBe(true);
+  allowed = false;
+  expect(controller.requestAllowed()).toBe(false); // Includes subsequent provider requests/redirects.
+  finish(); await automatic;
+  const manual = controller.action('check');
+  expect(calls).toBe(2);
+  expect(controller.requestAllowed()).toBe(true);
+  finish(); await manual;
+  expect(controller.requestAllowed()).toBe(false);
+});
+
+test('an early window receives restored updater readiness without contacting the provider', () => {
+  const { controller, updater, states } = setup();
+  let checks = 0;
+  updater.checkForUpdates = async () => { checks++; return null; };
+  controller.restoreCheckResult(1234, 'current');
+  controller.announceReady();
+  expect(states).toEqual([{ supported: true, currentVersion: '1.1.0', phase: 'idle', lastCheckedAt: 1234, lastCheckResult: 'current' }]);
+  expect(checks).toBe(0);
+  expect(controller.requestAllowed()).toBe(false);
 });

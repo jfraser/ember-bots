@@ -115,39 +115,119 @@ for (const remote of [false, true]) {
       await page.addInitScript(() => {
         let bridge: typeof window.ember;
         Object.defineProperty(window, 'ember', { configurable: true, get: () => bridge, set: (value: typeof window.ember) => {
-          const forbidden = async (): Promise<never> => { throw new Error('Remote bridge must not invoke desktop updates'); };
-          bridge = { ...value, capabilities: { ...value.capabilities!, desktopUpdates: false }, getUpdateState: forbidden, updateAction: forbidden };
+          const forbidden = (): never => {
+            sessionStorage.setItem('unexpected-updater-call', 'true');
+            throw new Error('Remote bridge must not invoke desktop updates');
+          };
+          bridge = { ...value, capabilities: { ...value.capabilities!, desktopUpdates: false }, getUpdateState: forbidden, onUpdateState: forbidden, updateAction: forbidden };
         } });
       });
     }
     await page.goto(remote ? '/?noDock&updater=available' : '/?noDock');
     await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Check for updates|Update available|Update ready|Downloading update|Update needs attention/ })).toHaveCount(0);
+    await openUpdateSettings(page);
+    await expect(page.getByRole('button', { name: 'Daily update checks' })).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem('unexpected-updater-call'))).toBeNull();
     expect(requests).toEqual([]);
     expect(errors).toEqual([]);
   });
 }
 
-test('daily checks can be disabled and persist without removing the manual check', async ({ page }, info) => {
+const storedConsent = (page: Page) => page.evaluate(async () => (await window.ember.getSettings()).updateCheckConsent);
+const openUpdateSettings = async (page: Page) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Computers and Containers', exact: true }).click();
+};
+
+test('existing users can opt in and revoke in Settings; Check now does not grant consent', async ({ page }, info) => {
   await page.goto('/?noDock&updater=idle');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('tab', { name: 'Computers and Containers', exact: true }).click();
+  await openUpdateSettings(page); // No forced onboarding for an already configured install.
   const toggle = page.getByRole('button', { name: 'Daily update checks', exact: true });
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(() => page.evaluate(async () => (await window.ember.getSettings()).automaticUpdateChecks)).toBe(false);
-  await page.screenshot({ path: info.outputPath('daily-update-preference.png') });
-  await page.reload();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('tab', { name: 'Computers and Containers', exact: true }).click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByText('Automatic checks are off. You can check manually below.')).toBeVisible();
-  await expect(page.getByText('Installed: Ember 1.22.0')).toBeVisible();
+  expect(await storedConsent(page)).toBeUndefined();
   await page.getByRole('button', { name: 'Check now', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Update available', exact: true }).last()).toBeVisible();
+  expect(await storedConsent(page)).toBeUndefined();
+  await toggle.click();
+  await expect.poll(() => storedConsent(page)).toBe('allowed');
+  await page.reload();
+  await openUpdateSettings(page);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
+  await expect.poll(() => storedConsent(page)).toBe('declined');
+  await page.reload();
+  await openUpdateSettings(page);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByText('Automatic checks are off. You can check manually below.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check now', exact: true })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('daily-update-preference.png') });
 });
 
+test('onboarding shows neither choice by default and remembers both explicit choices on revisit', async ({ page }, info) => {
+  await page.goto('/?fixture=onboarding&noDock&updater=idle');
+  const wizard = page.getByTestId('onboarding');
+  const step = wizard.getByRole('button', { name: /Update checks/ });
+  const off = wizard.getByRole('radio', { name: 'Keep checks off' });
+  const on = wizard.getByRole('radio', { name: 'Check automatically' });
+  await step.click();
+  await expect(off).not.toBeChecked();
+  await expect(on).not.toBeChecked();
+  await page.screenshot({ path: info.outputPath('onboarding-update-choice.png') });
+  await wizard.getByTestId('onboarding-next').click();
+  await expect(wizard.getByRole('heading', { name: 'Free, open source, and private.' })).toBeVisible();
+  expect(await storedConsent(page)).toBeUndefined();
+  await wizard.getByRole('button', { name: 'Back' }).click();
+  await off.check();
+  await expect.poll(() => storedConsent(page)).toBe('declined');
+  await page.reload();
+  await step.click();
+  await expect(off).toBeChecked();
+  await expect(on).not.toBeChecked();
+  await on.check();
+  await expect.poll(() => storedConsent(page)).toBe('allowed');
+  await page.reload();
+  await step.click();
+  await expect(on).toBeChecked();
+  await expect(off).not.toBeChecked();
+});
+
+for (const dismiss of ['Skip for now', 'Escape'] as const) {
+  test(`${dismiss} leaves consent absent and does not force the update step on the next launch`, async ({ page }) => {
+    await page.goto('/?fixture=onboarding&noDock&updater=idle');
+    const wizard = page.getByTestId('onboarding');
+    // Meet the existing model-choice requirement, not by granting any update permission.
+    await wizard.getByRole('button', { name: /Choose an AI/ }).click();
+    const model = wizard.getByLabel('Default model for');
+    await expect.poll(() => model.locator('option').count()).toBeGreaterThan(1);
+    await model.selectOption({ index: 1 });
+    await wizard.getByRole('button', { name: /Update checks/ }).click();
+    await expect(wizard.getByRole('radio', { name: 'Check automatically' })).not.toBeChecked();
+    if (dismiss === 'Escape') await page.keyboard.press('Escape');
+    else await wizard.getByRole('button', { name: dismiss }).click();
+    await expect(wizard).toHaveCount(0);
+    await expect.poll(() => page.evaluate(async () => (await window.ember.getSettings()).onboardingDismissedAt)).toBeGreaterThan(0);
+    await page.reload();
+    await openUpdateSettings(page);
+    await expect(page.getByRole('button', { name: 'Daily update checks' })).toHaveAttribute('aria-pressed', 'false');
+    expect(await storedConsent(page)).toBeUndefined();
+  });
+}
+
+for (const updater of ['', 'disabled', 'unsupported']) {
+  test(`${updater || 'browser'} installation has no update permission controls`, async ({ page }) => {
+    // The firstrun fixture needs no model choice to dismiss this recovery guide.
+    await page.goto(`/?fixture=firstrun&noDock&updater=${updater}`);
+    const wizard = page.getByTestId('onboarding');
+    await expect(wizard).toBeVisible();
+    await expect(wizard.getByRole('button', { name: /Update checks/ })).toHaveCount(0);
+    await wizard.getByRole('button', { name: 'Skip for now' }).click();
+    await openUpdateSettings(page);
+    if (updater) await expect(page.getByText('Installed: Ember 1.22.0')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Daily update checks' })).toHaveCount(0);
+    expect(await storedConsent(page)).toBeUndefined();
+  });
+}
 
 for (const phase of ['idle', 'checking', 'quiet-error', 'current']) {
   test(`${phase} update checks stay out of the top bar and remain reachable in Settings`, async ({ page }, info) => {

@@ -1,6 +1,6 @@
 import { estimateContextTokens, estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { defineDoc, type ContextView, type Harness, type ConversationId } from '@earendil-works/pi-durable';
-import type { Context } from '@earendil-works/chord';
+import type { Context } from '@earendil-works/chord/context';
 
 /** Latest applicable usage plus trailing estimates. A newer summary invalidates old prefix usage. */
 export const currentContextOf = (view: Pick<ContextView, 'head' | 'messages'>) => ({

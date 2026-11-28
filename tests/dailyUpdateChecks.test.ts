@@ -144,3 +144,18 @@ test('skipping an automatic check while an update download is busy does not burn
   expect(next).toBe(prevNext);
   expect(updateCheckDue(last, now, next)).toBe(true);
 });
+
+test('revocation while the automatic receipt flushes prevents the request and restores the due window', async () => {
+  let enabled = true, calls = 0, last = 0, next = 0;
+  let finish!: () => void;
+  const runner = new DailyUpdateChecks({ enabled: () => enabled, lastAttempt: () => last, nextAttempt: () => next,
+    now: () => DAY, recordAttempt: async (at, due) => {
+      last = at; next = due;
+      if (at) await new Promise<void>(r => { finish = r; });
+    }, check: async () => { calls++; return { phase: 'idle', supported: true, currentVersion: '1.0.0' }; } });
+  const pending = runner.check();
+  expect(last).toBe(DAY);
+  enabled = false;
+  finish(); await pending;
+  expect({ calls, last, next }).toEqual({ calls: 0, last: 0, next: 0 });
+});

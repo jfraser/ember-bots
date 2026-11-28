@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { storedUpdateCheckConsent } from './updateCheckConsent';
 import { tightenPermissions, tightenPermissionsAsync } from './permissions';
 import { lockEndpointSecrets, restoreEndpointSecrets, unlockEndpointSecrets, type SecretStore } from './endpointSecrets';
 import { mergeLocalHarnessEndpoint, withoutSynthesizedLocalEndpoint } from './localHarness';
@@ -231,7 +232,10 @@ export const createSettingsFileController = (options: SettingsFileControllerOpti
       if (isPositiveTimestamp(root.onboardedAt)) {
         return false;
       }
-      await writeJson(options.emberSettingsPath(), { ...root, onboardedAt: now() });
+      // Keep normal settings recovery, but never stamp a cached grant back into a profile whose
+      // settings were removed, changed, or quarantined while the health probe was running.
+      const file = options.emberSettingsPath();
+      await writeJson(file, { ...root, updateCheckConsent: storedUpdateCheckConsent(readJson(file)), onboardedAt: now() });
       onRecorded?.();
       return true;
     }).catch((error) => {

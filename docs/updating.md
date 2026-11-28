@@ -7,10 +7,17 @@ See [Versioning](../VERSIONING.md) for the separate release authorization and ve
 
 ## Daily checks
 
-Supported stable desktop installations check GitHub roughly once a day while Ember is open:
-24 hours plus a persisted random delay of up to 15 minutes. Settings → Computers and Containers →
-**Check for Ember updates daily and notify me** is on by default. Switching it off leaves **Check now** available in
-that same Settings section, alongside the installed version, last result and check time.
+**Ember does not contact GitHub for updates unless you ask.** On supported stable desktop installs,
+choose **Check automatically** during onboarding to allow a check roughly once a day while Ember
+is open (24 hours plus up to 15 minutes). Choosing **Keep checks off** or skipping setup leaves
+checks off. You can change your choice in Settings → Computers and Containers. **Check now**
+requests one check without enabling future checks.
+
+If you upgrade from a version that checked by default, that old default does not count as permission.
+Checks stay off until you opt in. If you had turned them off, they stay off. This choice is local to
+this Ember installation, not a setting for your Kilns. It never enables analytics or crash reports.
+See [runtime privacy](runtime-privacy.md) for what goes over the network during an update or a model
+request, what stays local, and how direct Kiln or Tinder launches handle native crash reporting.
 
 Attempt time and the next check deadline are persisted, so restarting or waking Ember catches up
 only when overdue; missed days are never replayed. One desktop-owned scheduler prevents overlapping

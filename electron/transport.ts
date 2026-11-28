@@ -1,3 +1,4 @@
+import type { UpdateCheckConsent } from './updateCheckConsent';
 import { AVATAR_COLOR_COUNT } from './avatarPalette';
 
 const API_METHODS = new Set(['GET', 'POST', 'PATCH', 'PUT', 'DELETE']);const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -965,8 +966,8 @@ export type EmberSettings = {
   scheduledSessionBindings: Record<string, string>;
   /** Archive finished scheduled-task runs once they're a day old. */
   autoArchiveScheduledRuns: boolean;
-  /** Desktop-only, default on. Checks never download or install automatically. */
-  automaticUpdateChecks?: boolean;
+  /** Desktop-only. An absent choice never permits automatic network requests. */
+  updateCheckConsent?: UpdateCheckConsent;
   avatarOverrides: Record<string, StoredAvatarOverride>;
   avatarAssignments: Record<string, StoredAvatarAssignment>;
   projectColorAssignments: Record<string, number>;
@@ -1041,15 +1042,15 @@ export type RemoteAccessState = {
  * and turned a shared 8-character secret into permanent full authority over every Hearth. The
  * remote surface gets the shape of an endpoint and whether a token exists, never the token.
  */
-export const redactRemoteSettings = <T extends { piEndpoints?: Array<{ id: string; label: string; url: string; token: string; ssh?: SshEndpointConfig }>; composerDrafts?: unknown; composerDraftChanges?: unknown }>(
+export const redactRemoteSettings = <T extends { piEndpoints?: Array<{ id: string; label: string; url: string; token: string; ssh?: SshEndpointConfig }>; composerDrafts?: unknown; composerDraftChanges?: unknown; automaticUpdateChecks?: unknown; updateCheckConsent?: unknown }>(
   settings: T
-): Omit<T, 'piEndpoints' | 'composerDrafts' | 'composerDraftChanges'> & {
+): Omit<T, 'piEndpoints' | 'composerDrafts' | 'composerDraftChanges' | 'automaticUpdateChecks' | 'updateCheckConsent'> & {
   piEndpoints: Array<{ id: string; label: string; url: string; token: string; hasToken: boolean; ssh?: SshEndpointConfig }>;
   composerDrafts: Record<string, never>;
 } => {
-  const { piEndpoints: rawEndpoints, composerDrafts: _drafts, composerDraftChanges: _draftChanges, ...rest } = settings;
+  const { piEndpoints: rawEndpoints, composerDrafts: _drafts, composerDraftChanges: _draftChanges, automaticUpdateChecks: _legacy, updateCheckConsent: _consent, ...rest } = settings;
   return {
-    ...(rest as Omit<T, 'piEndpoints' | 'composerDrafts' | 'composerDraftChanges'>),
+    ...(rest as Omit<T, 'piEndpoints' | 'composerDrafts' | 'composerDraftChanges' | 'automaticUpdateChecks' | 'updateCheckConsent'>),
     composerDrafts: {},
     piEndpoints: (rawEndpoints ?? []).map(({ id, label, url, token, ssh }) => ({
       id,
@@ -1080,7 +1081,8 @@ export const withoutDesktopOnlySettings = (patch: unknown): unknown => {
     remoteAccessProxyOrigin: _proxy,
     remoteAccessEnabled: _remote,
     remotePassword: _password,
-    automaticUpdateChecks: _updates,
+    automaticUpdateChecks: _legacy,
+    updateCheckConsent: _consent,
     ...rest
   } = patch as Record<string, unknown>;
   return rest;

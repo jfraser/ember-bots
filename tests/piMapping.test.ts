@@ -909,6 +909,16 @@ describe('a codemode script’s nested calls', () => {
     ]);
   });
 
+  test.each(['sleeping', 'waiting'] as const)('a %s call has not completed (outer or nested)', (status) => {
+    const call = callOf(piEntriesToMessages([scriptCall()], {
+      run: { inputs: [1] },
+      tools: [{ callId: 'call-1', status }],
+      nestedTools: [{ callId: 'call-1/c1', parentCallId: 'call-1', name: 'read', status }],
+    }));
+    expect(call.status).toBe('pending');
+    expect(call.nestedCalls?.[0]?.status).toBe('running');
+  });
+
   test('a failed live slot reads as an error, with its message', () => {
     const live = {
       tools: [{ callId: 'call-1', status: 'running' as const }],

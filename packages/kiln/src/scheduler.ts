@@ -9,8 +9,7 @@
  * task's `timezone` (default: the process timezone), so a container in UTC and a Mac in CEST can
  * still both say "09:00".
  */
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Context } from "@earendil-works/chord";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { setAutoAccept } from "./approvals";
 import { MetaDoc } from "./meta";
 import {
@@ -376,7 +375,7 @@ export const runTask = async (
       // A racing recovery already settled it, or the human removed the plan. Never
       // re-place a stopped old submission when a stale tick finally catches up.
       if (!stored || stored.pendingRun?.sessionId !== conversationId) return;
-      await conversation.submit(tx, {
+      await conversation.admit(tx, {
         type: "input", content: task.prompt, requestId: `${task.id}:${runOccurrence}`,
       });
       stored.lastRunAt = runOccurrence;

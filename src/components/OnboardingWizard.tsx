@@ -4,6 +4,8 @@ import { Dialog as DialogPrimitive } from 'radix-ui';
 import { ArrowLeftRight, Boxes, Cpu, Laptop, Monitor, ArrowRight, Check, CircleAlert, FolderOpen, KeyRound, Loader2, PlugZap, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import OnboardingPrivacy from './OnboardingPrivacy';
+import OnboardingUpdates from './OnboardingUpdates';
+import { useDesktopUpdateSnapshot } from '../hooks/useDesktopUpdateSnapshot';
 import Blob from '../blob/Blob';
 import { blobColor } from '../blob/color';
 import { MoodBadge } from '../blob/overlays';
@@ -27,11 +29,12 @@ import {
   type OnboardingStepId,
 } from '@/lib/onboarding';
 import { modelRefKey } from '../types';
-import type { EmberSettingsPatch, InstanceDefaults, ModelOption, Instance, LocalHarnessToken, PiEndpoint } from '../types';
+import type { EmberSettings, EmberSettingsPatch, InstanceDefaults, ModelOption, Instance, LocalHarnessToken, PiEndpoint } from '../types';
 
 type Props = {
   open: boolean;
   startAtWelcome?: boolean;
+  updateCheckConsent?: EmberSettings['updateCheckConsent'];
   state: OnboardingState;
   projectUsageByInstance?: Record<string, ProjectUsage[]>;
   instanceDefaults: Record<string, InstanceDefaults>;
@@ -62,6 +65,8 @@ const stepIcon = (id: OnboardingStepId) => {
       return KeyRound;
     case 'first-agent':
       return FolderOpen;
+    case 'updates':
+      return RefreshCw;
     case 'privacy':
       return Sparkles;
   }
@@ -80,6 +85,7 @@ const stepIcon = (id: OnboardingStepId) => {
 export default function OnboardingWizard({
   open,
   startAtWelcome = false,
+  updateCheckConsent,
   state,
   instanceDefaults = {},
   projectUsageByInstance,
@@ -96,7 +102,8 @@ export default function OnboardingWizard({
   loadToken,
   initialStepOverride,
 }: Props) {
-  const steps = React.useMemo(() => stepsFor(state), [state]);
+  const { supportsChecks } = useDesktopUpdateSnapshot();
+  const steps = stepsFor(state, supportsChecks);
   const initialStep: OnboardingStepId = initialStepOverride ?? (startAtWelcome ? 'welcome' : state.localReady ? 'providers' : 'connection');
   const [active, setActive] = React.useState<OnboardingStepId>(initialStep);
   const [retrying, setRetrying] = React.useState(false);
@@ -116,6 +123,7 @@ export default function OnboardingWizard({
   ));
   const modelReady = providersReady && onboardingModelReady(defaultModel, models);
   const canDismiss = canDismissOnboarding(startAtWelcome, modelReady);
+  if (updateCheckConsent === 'allowed' || updateCheckConsent === 'declined') marks.updates = { kind: 'done' };
   if (modelReady) marks.providers = { kind: 'done' };
 
   const hasOpened = React.useRef(false);
@@ -344,6 +352,7 @@ export default function OnboardingWizard({
                     modelReady={modelReady}
                   />
                 ) : null}
+                {step.id === 'updates' ? <OnboardingUpdates consent={updateCheckConsent} onChoose={choice => onChange({ updateCheckConsent: choice })} /> : null}
                 {step.id === 'privacy' ? <OnboardingPrivacy /> : null}
               </div>
 

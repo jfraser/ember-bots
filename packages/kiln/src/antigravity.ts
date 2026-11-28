@@ -41,7 +41,7 @@ import {
   type ToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { convertMessages, convertTools, mapStopReasonString } from "@earendil-works/pi-ai/api/google-shared";
+import { convertMessages, convertTools } from "@earendil-works/pi-ai/api/google-shared";
 import { buildBaseOptions } from "@earendil-works/pi-ai/api/simple-options";
 import { credentialProjectId, antigravityOAuth, parseAntigravityApiKey } from "./antigravity-oauth";
 import { fetchAntigravityModels } from "./antigravity-discovery";
@@ -537,10 +537,13 @@ async function readSse(
       }
     }
 
-    const finishReason = chunk.response?.candidates?.[0]?.finishReason;
+    const finishReason = response.candidates?.[0]?.finishReason;
     if (finishReason) {
       output.rawStopReason = finishReason;
-      output.stopReason = mapStopReasonString(finishReason);
+      // This transport decodes raw SSE, not the Google SDK enum. Unknown reasons fail closed.
+      if (finishReason === "STOP") output.stopReason = "stop";
+      else if (finishReason === "MAX_TOKENS" || finishReason === "CONTINUATION") output.stopReason = "length";
+      else throw new Error(`Antigravity ended the response (${bounded(finishReason)}). Review the request before trying again.`);
       if (blocks.some((item) => item.type === "toolCall") && output.stopReason === "stop") output.stopReason = "toolUse";
     }
 

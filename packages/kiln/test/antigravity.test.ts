@@ -151,6 +151,18 @@ describe('the Antigravity stream', () => {
     expect(calls[0]?.body.userAgent).toBeUndefined();
   });
 
+  test.each(['MAX_TOKENS', 'CONTINUATION'])('%s ends at the provider’s token limit', async (finishReason) => {
+    serve([{ candidates: [{ content: { parts: [{ text: 'Partial answer' }] }, finishReason }] }]);
+    const events = await collect(stream(model, asContext({ messages: [] }), { apiKey }));
+    expect(events.at(-1)).toMatchObject({ type: 'done', reason: 'length', message: { rawStopReason: finishReason } });
+  });
+
+  test('an unrecognized finish reason is an error, not a successful completion', async () => {
+    serve([{ response: { candidates: [{ finishReason: 'FUTURE_REASON' }] } }]);
+    const events = await collect(stream(model, asContext({ messages: [] }), { apiKey }));
+    expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'error', error: { rawStopReason: 'FUTURE_REASON' } });
+  });
+
   test('the thinking level in the options chooses the backend id', async () => {
     const calls = serve([{ response: { candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] } }]);
     await collect(streamSimple(model, asContext({ messages: [{ role: 'user', content: 'hi', timestamp: 1 }] }), { apiKey, reasoning: 'high' }));

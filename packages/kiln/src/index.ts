@@ -14,7 +14,7 @@ import { anyConversationBusy, startHearthServer, type HearthServer } from "./ser
 import { backupDatabase } from "./backup";
 import { startScheduler } from "./scheduler";
 import { startCrewSupervisor } from "./crew";
-import { buildMcpTools, mcpNamespaces, mcpSection, readMcpConfig } from "./mcp";
+import { installMcpExtensions, readMcpConfig } from "./mcp";
 import { prepareScopeShell, SHELL_SLICE } from "./shell";
 import { pruneScratch, sessionEnv } from "./scratch";
 import { tightenSqlitePermissions } from "./permissions";
@@ -131,16 +131,9 @@ export const runKiln = async (): Promise<void> => {
     console.error(`[hearth] stored model restore failed for: ${restoreErrors.join(", ")}`);
   }
   const mcpConfigPath = join(config.home, "mcp.json");
-  const mcp = await buildMcpTools(readMcpConfig(mcpConfigPath), mcpConfigPath);
-  // MCP servers (Playwright first) register their tools into the same registry, wrapped through
-  // `withAbortRace` + `gateTool` so non-YOLO conversations approve external server calls too.
-  // The loaded config path and servers also go into the prompt, so an agent can't misattribute where
-  // its tools came from. The registry is built after them so `codemode` knows their namespaces (a
-  // script sees `tools.github_search(...)`, grouped under `github`) from the first request on.
-  const registry = hearthRegistry(config.home, { namespaces: mcpNamespaces(mcp.summary) });
-  if (mcp.tools.length > 0) {
-    registry.install({ name: "mcp", tools: mcp.tools, sections: [mcpSection(mcp.summary)] });
-  }
+  const registry = hearthRegistry(config.home);
+  // Each loaded server declares its own namespace, including one that lists no tools yet.
+  const mcp = await installMcpExtensions(registry, readMcpConfig(mcpConfigPath), mcpConfigPath);
   // Every command gets two things from the environment Hearth builds:
   //  - `HEARTH_CONVERSATION`, the tag that lets Hearth attribute a process an agent left running to
   //    the session that started it (`src/processes.ts`), and stop it on that session's behalf;
@@ -162,6 +155,9 @@ export const runKiln = async (): Promise<void> => {
     storage,
     {
       models,
+      // Keep provider authentication and routing, not Pi's optional app-ranking headers.
+      identity: { attribution: null, userAgent: "short" },
+      telemetry: context.telemetry, // BACKGROUND_CONTEXT supplies the SDK's no-op recorder.
       settings: () => compactionSettings.settings(),
       registry,
       env: ({ cwd, conversationId }) => attestPermissionEnvironment(new NodeExecutionEnv({

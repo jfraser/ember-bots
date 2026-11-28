@@ -27,7 +27,7 @@
  * queued item is inert; it is placed by the next normal submission (or by the user pressing send),
  * which is the one rule for when a queued message runs.
  */
-import type { JsonValue } from "@earendil-works/chord";
+import type { JsonValue } from "@earendil-works/chord/json";
 import type { ConversationId, InboxItem, Tx } from "@earendil-works/pi-durable";
 import { InboxDoc } from "@earendil-works/pi-durable";
 import { QueueConfigDoc, type QueueSendConfig } from "./queueConfig";

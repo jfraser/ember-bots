@@ -1,4 +1,4 @@
-import { defineDoc, defineExtension, defineTask, GenerationTask, hook, runEndTask, type ConversationId, type EntryId } from "@earendil-works/pi-durable";
+import { defineDoc, defineExtension, defineTask, GenerationTask, hook, hookTask, type ConversationId, type EntryId } from "@earendil-works/pi-durable";
 import { currentContextOf } from "./currentContext";
 import { MetaDoc } from "./meta";
 import { SessionsDoc } from "./sessions";
@@ -84,7 +84,7 @@ export const WorkerContext = defineExtension({
       if (meta?.kind !== "worker" || meta.lead?.host !== "local") return;
       const task = await api.memo<string>("worker-context-task", context);
       if (!task) return;
-      return { tasks: [runEndTask(WorkerContextTask, { answer: Number(run.answer), through: Number(run.last), task })] };
+      return { tasks: [hookTask(WorkerContextTask, { answer: Number(run.answer), through: Number(run.last), task })] };
     },
   })],
 });

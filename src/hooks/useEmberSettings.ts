@@ -212,7 +212,9 @@ export const useEmberSettings = ({ onError, onBeforeSave }: Options) => {
       const memoryOnly = isRemoteBrowser();
       if (memoryOnly && Object.keys(values).length === 0 && !avatarAssignments) return Promise.resolve(next);
       const save = writesRef.current.catch(() => {}).then(() => {
-        // Include unacknowledged additions in every write, not just the original allocation.
+        // Main accepts consent only as its own deliberate patch, never as part of a settings snapshot.
+        if (patch.updateCheckConsent !== undefined && Object.keys(patch).length === 1) return window.ember.setSettings(patch);
+        // Keep unacknowledged assignments for the next ordinary settings write.
         // A failed save followed by an unrelated preference change must not lose an identity.
         const additions = assignments.additions();
         return window.ember.setSettings({

@@ -68,8 +68,14 @@ describe('which steps to draw', () => {
     expect(steps.map((step) => step.id)).toContain('connection');
   });
 
+  test('only supported desktop installs offer the optional updates step, even when using a remote Kiln', () => {
+    const remoteKiln = world({ remoteReady: true });
+    expect(stepsFor(remoteKiln, false).some(step => step.id === 'updates')).toBe(false);
+    expect(stepsFor(remoteKiln, true).map(step => step.id)).toEqual(['welcome', 'connection', 'token', 'providers', 'first-agent', 'updates', 'privacy']);
+  });
+
   test('only the connection step blocks', () => {
-    expect(stepsFor(world()).filter((step) => step.blocking).map((step) => step.id)).toEqual(['connection']);
+    expect(stepsFor(world(), true).filter((step) => step.blocking).map((step) => step.id)).toEqual(['connection']);
   });
 
   test('the token step is compact when a host is already running here', () => {

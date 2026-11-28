@@ -1,3 +1,4 @@
+import { localUpdateCheckChoice, storedUpdateCheckConsent, UpdateCheckPermission, type UpdateCheckConsent } from './updateCheckConsent';
 import { DailyUpdateChecks } from './dailyUpdateChecks';
 import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, powerMonitor, shell, safeStorage } from 'electron';
 import type { IpcMainInvokeEvent, MenuItemConstructorOptions } from 'electron';
@@ -7,7 +8,6 @@ import * as os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { UpdateController, updateEligibility, hasUpdatePublisher } from './updates';
-import type { UpdateAction } from './updates';
 import { createKilnSharing } from './kilnSharing';
 import { fileShareOwnerStore } from './kilnSharingOwner';
 import { testPiEndpoint } from './piConnection';
@@ -184,6 +184,10 @@ if (canaryBuild) {
 }
 
 const emberSettingsPath = (): string => path.join(emberHome, 'settings.json');
+// A last-known-good UI settings cache may outlive a deleted or corrupt file. It must never
+// supply affirmative consent to a network operation or resurrect it on a later settings save.
+const readStoredUpdateConsent = () => storedUpdateCheckConsent(readJson(emberSettingsPath()));
+const updateCheckPermission = new UpdateCheckPermission(readStoredUpdateConsent);
 const modelStats = new ModelStatsStore(path.join(emberHome, 'model-stats.json'));
 // The durable activity log: one JSONL file per local day, written from the event stream.
 const activityLog = new ActivityLog(path.join(emberHome, 'activity'));
@@ -456,7 +460,7 @@ const parseStaticEmberSettings = (root: Record<string, unknown>): StaticEmberSet
     composerDrafts: parseComposerDrafts(root.composerDrafts),
     scheduledSessionBindings: parseStringRecord(root.scheduledSessionBindings),
     autoArchiveScheduledRuns: root.autoArchiveScheduledRuns !== false,
-    automaticUpdateChecks: root.automaticUpdateChecks !== false,
+    updateCheckConsent: storedUpdateCheckConsent(root),
     avatarOverrides: parseAvatarOverrides(root.avatarOverrides),
     avatarAssignments: parseAvatarAssignments(root.avatarAssignments),
     projectColorAssignments: parseColorAssignments(root.projectColorAssignments),
@@ -911,7 +915,7 @@ const rendererFile = (): string => path.join(__dirname, '..', 'dist', 'index.htm
 
 const isTrustedSender = (event: IpcMainInvokeEvent): boolean => {
   try {
-    if (!event.senderFrame) return false;
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false;
     const senderUrl = new URL(event.senderFrame.url);
     senderUrl.search = '';
     senderUrl.hash = '';
@@ -1061,7 +1065,7 @@ let refreshRemoteServer: (current?: EmberSettings) => void = () => {};
 const QUARANTINE_FAILED_ERROR =
   'Ember could not read settings.json and could not move it aside. Move or repair that file before changing settings.';
 
-const applySettingsPatch = async (patch: unknown): Promise<EmberSettings> => {
+const applySettingsPatch = async (patch: unknown, localChoice?: UpdateCheckConsent): Promise<EmberSettings> => {
   if (settingsFiles.isQuarantineFailed()) {
     // The old file is unreadable and could not be moved. Writing now would replace the only copy
     // of the user's settings with defaults, so refuse and say what to do about it.
@@ -1122,7 +1126,6 @@ const applySettingsPatch = async (patch: unknown): Promise<EmberSettings> => {
     settings.composerDrafts = parseComposerDrafts(next);
   }
   if (value.scheduledSessionBindings !== undefined) settings.scheduledSessionBindings = parseStringRecord(value.scheduledSessionBindings);
-  if (typeof value.automaticUpdateChecks === 'boolean') settings.automaticUpdateChecks = value.automaticUpdateChecks;
   if (typeof value.autoArchiveScheduledRuns === 'boolean') settings.autoArchiveScheduledRuns = value.autoArchiveScheduledRuns;
   if (value.avatarAssignments !== undefined) settings.avatarAssignments = mergeAvatarAssignments(settings.avatarAssignments, value.avatarAssignments);
   if (value.avatarOverrides !== undefined) settings.avatarOverrides = parseAvatarOverrides(value.avatarOverrides);
@@ -1185,6 +1188,7 @@ const applySettingsPatch = async (patch: unknown): Promise<EmberSettings> => {
   settings.remotePasswordConfigured = Boolean(remotePasswordHash);
   if (!remotePasswordHash) settings.remoteAccessEnabled = false;
   const settingsFile = emberSettingsPath();
+  settings.updateCheckConsent = localChoice ?? readStoredUpdateConsent();
   const { piEndpoints: _transientEndpoints, ...persistedWithoutEndpoints } = persistedSettings(settings);
   const nextRoot = stripUndefinedKeys({
     ...persistedWithoutEndpoints,
@@ -1242,16 +1246,19 @@ const applySettingsPatch = async (patch: unknown): Promise<EmberSettings> => {
     remoteListener.dispose();
     refreshRemoteServer(settings);
   }
-  void dailyUpdateChecks?.check().catch(() => {});
   return maskEndpointSecrets(readEmberSettings());
 };
 
-const updateSettings = (patch: unknown): Promise<EmberSettings> =>
-  settingsFiles.enqueueWrite(() => applySettingsPatch(patch));
+const updateSettings = (patch: unknown, localChoice?: UpdateCheckConsent): Promise<EmberSettings> =>
+  settingsFiles.enqueueWrite(() => applySettingsPatch(patch, localChoice));
 
-ipcMain.handle('ember:settings:set', (event, patch: unknown) => {
+ipcMain.handle('ember:settings:set', async (event, patch: unknown) => {
   assertTrustedSender(event);
-  return updateSettings(patch);
+  const choice = localUpdateCheckChoice(patch);
+  if (!choice) return updateSettings(patch);
+  const settings = await updateCheckPermission.save(() => updateSettings(patch, choice));
+  if (choice === 'allowed') void dailyUpdateChecks?.check().catch(() => {});
+  return settings;
 });
 
 const openTarget = (target: string): Promise<boolean> => openTargetWithShell(target, shell);
@@ -1271,10 +1278,10 @@ ipcMain.handle('ember:updates:state', (event) => {
 });
 ipcMain.handle('ember:updates:action', (event, action: unknown) => {
   assertTrustedSender(event);
-  if (!['check', 'download', 'restart'].includes(String(action))) throw new Error('Unknown update action');
+  if (action !== 'check' && action !== 'download' && action !== 'restart') throw new Error('Unknown update action');
   return action === 'check' && dailyUpdateChecks
     ? dailyUpdateChecks.check(true).then(state => state ?? updateController?.snapshot())
-    : updateController?.action(action as UpdateAction);
+    : updateController?.action(action);
 });
 
 /**
@@ -1468,7 +1475,7 @@ ipcMain.handle('ember:ssh:setup', async (event, raw: unknown) => {
       ? current.map((entry, idx) => (idx === existingIndex ? endpointToSave : entry))
       : [...current, endpointToSave];
 
-  await applySettingsPatch({ piEndpoints: nextList });
+  await updateSettings({ piEndpoints: nextList });
   await sshTunnels.ensureStarted(endpointToSave, 8_000);
   void loadInstances(true);
   return { ...result, endpoint: endpointToSave };
@@ -1642,7 +1649,18 @@ if (primaryInstance) app.whenReady().then(async () => {
       nativeUpdater.once('error', failed);
       try { nativeUpdater.checkForUpdates(); } catch { failed(); }
     });
-  });
+  }, () => updateCheckPermission.allowed());
+  if (updater) {
+    // electron-updater awaits local setup and can issue multiple requests/redirects per check.
+    // Guard its dedicated network session as well as the scheduler and checkForUpdates call.
+    const requests = updater.netSession.webRequest;
+    requests.onBeforeRequest((_details, done) => done({ cancel: !updateController?.requestAllowed() }));
+    requests.onBeforeSendHeaders(({ requestHeaders }, done) => {
+      // GitHub release metadata is public. No per-install rollout identifier is needed by it.
+      for (const name of Object.keys(requestHeaders)) if (name.toLowerCase() === 'x-user-staging-id') delete requestHeaders[name];
+      done({ cancel: !updateController?.requestAllowed(), requestHeaders });
+    });
+  }
   updater?.on('error', () => {
     if (!harnessQuitComplete) return;
     // A failed installer can leave the window open. Restore only the Kiln we just stopped.
@@ -1667,7 +1685,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const priorCheck = readJson(attemptsPath);
     updateController.restoreCheckResult(priorCheck.lastCheckedAt, priorCheck.lastCheckResult);
     dailyUpdateChecks = new DailyUpdateChecks({
-      enabled: () => readEmberSettings().automaticUpdateChecks !== false,
+      enabled: () => updateCheckPermission.allowed(),
       busy: () => updateController?.isBusy() === true,
       lastAttempt: () => readJson(attemptsPath).lastAttemptAt,
       nextAttempt: () => readJson(attemptsPath).nextAttemptAt,
@@ -1682,6 +1700,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     // Checks run only while Ember runs; resume below catches up after sleep.
     setInterval(() => { void dailyUpdateChecks?.check().catch(() => {}); }, 60_000).unref();
   }
+  // Early subscribers saw no controller yet; late subscribers read this same restored snapshot.
+  // Readiness must not depend on an update check (which may never be authorized).
+  updateController.announceReady();
   // Keep instance health fresh: a remote that was unreachable when probed (sleep, dropped
   // tunnel, VPN reconnect) reattaches on its own instead of waiting for a manual refresh.
   setInterval(() => { void loadInstances(true); }, INSTANCE_WATCHDOG_MS).unref();

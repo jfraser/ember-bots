@@ -716,15 +716,16 @@ export default function SettingsPanel({
               {window.ember.capabilities?.desktopUpdates === true ? <Card>
                 <CardHeader className="p-3 pb-0"><CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Ember updates</CardTitle></CardHeader>
                 <CardContent className="space-y-3 p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="font-medium">Check for Ember updates daily and notify me</span>
-                      <span className="text-[11px] text-muted-foreground">Checks GitHub while Ember is open. Downloads and installation only happen when you choose.</span>
+                  <DesktopUpdates placement="settings">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        <span className="font-medium">Check for Ember updates daily and notify me</span>
+                        <span className="text-xs text-muted-foreground">When this is on, Ember checks GitHub while the app is open. It won’t download or install an update unless you choose.</span>
+                      </div>
+                      <Toggle pressed={settings.updateCheckConsent === 'allowed'} onPressedChange={enabled => onChange({ updateCheckConsent: enabled ? 'allowed' : 'declined' })} variant="outline" size="sm" aria-label="Daily update checks">{settings.updateCheckConsent === 'allowed' ? 'On' : 'Off'}</Toggle>
                     </div>
-                    <Toggle pressed={settings.automaticUpdateChecks !== false} onPressedChange={enabled => onChange({ automaticUpdateChecks: enabled })} variant="outline" size="sm" aria-label="Daily update checks">{settings.automaticUpdateChecks !== false ? 'On' : 'Off'}</Toggle>
-                  </div>
-                  {settings.automaticUpdateChecks === false ? <p className="text-xs text-muted-foreground">Automatic checks are off. You can check manually below.</p> : null}
-                  <DesktopUpdates placement="settings" />
+                    {settings.updateCheckConsent !== 'allowed' ? <p className="text-xs text-muted-foreground">Automatic checks are off. You can check manually below.</p> : null}
+                  </DesktopUpdates>
                 </CardContent>
               </Card> : null}
               <KilnUpdates instances={instances} onRefreshInstances={onRefreshInstances} />

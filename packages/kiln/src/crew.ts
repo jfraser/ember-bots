@@ -5,8 +5,7 @@ import { resumeStopQueueHandoff } from './stopQueueHandoff';
  * and foreground-safe continuations. Legacy workers retain report cards and generation digests.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Context } from "@earendil-works/chord";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import {
   LiveDoc,
   type ConversationId,

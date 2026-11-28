@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tightenPermissions } from "./permissions";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import {
   defineDoc,
@@ -859,7 +859,7 @@ export const createAgentsTool = (home: string, send: typeof fetch = fetch) =>
           const liveBefore = await tx.doc(LiveDoc, targetId);
           const wasBusy = liveBefore.run !== undefined;
           const wasFailed = Boolean(liveBefore.runFailure);
-          const submissionId = await handle.submit(tx, draft);
+          const submissionId = await handle.admit(tx, draft);
           if (!prior) {
             await settleStopStateOnInputInTx(tx, targetId, {
               submissionId,
@@ -904,7 +904,7 @@ export const createAgentsTool = (home: string, send: typeof fetch = fetch) =>
             const liveBefore = await tx.doc(LiveDoc, match.id);
             const wasBusy = liveBefore.run !== undefined;
             const wasFailed = Boolean(liveBefore.runFailure);
-            const submissionId = await handle.submit(tx, draft);
+            const submissionId = await handle.admit(tx, draft);
             if (!prior) {
               await settleStopStateOnInputInTx(tx, match.id, {
                 submissionId,

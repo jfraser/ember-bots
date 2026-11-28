@@ -3,7 +3,7 @@ import { constants, openSync, closeSync, fstatSync, realpathSync, statSync, read
 import { dirname } from 'node:path';
 import { defineDoc, type ConversationId, type ToolExecutionApi } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
-import type { Context } from '@earendil-works/chord';
+import type { Context } from '@earendil-works/chord/context';
 import { sessionEnv } from './scratch';
 
 /** Only host construction can attest accounting requirements; never inferred from private fields. */

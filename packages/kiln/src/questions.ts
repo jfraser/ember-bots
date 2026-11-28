@@ -1,5 +1,4 @@
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import type { Context } from '@earendil-works/chord';
+import { BACKGROUND_CONTEXT, type Context } from '@earendil-works/chord/context';
 import { InboxDoc, LiveDoc, type ConversationId, type TaskId, type EntryId, type Harness, type ToolExecutionApi, type Tx } from '@earendil-works/pi-durable';
 import { QuestionsDoc, type ParkedQuestion, type QuestionHost, type QuestionOrigin, type QuestionsState } from './ask';
 import { MetaDoc } from './meta';
@@ -320,7 +319,7 @@ export const resumeQuestions = async (harness: Harness, id: ConversationId, cont
         q.updatedAt = Date.now(); q.revision = (q.revision ?? 1) + 1;
         return 0;
       }
-      const submission = await conversation!.submit(tx, {
+      const submission = await conversation!.admit(tx, {
         type: 'input', whenBusy: 'followUp', requestId: q.delivery.requestId,
         content: `${q.replyTo ? 'Additional human context for async question ' + q.replyTo : 'Human answer to async question ' + q.key}:\n${q.question}\n\n${q.receipt.answer}\n\nThis is a correlated Questions inbox answer, not a new task assignment. Continue the original task only where this answer applies.`,
         entry: { kind: 'hearth.question-answer', data: { internal: true, questionId: q.key, ...(q.replyTo ? { replyTo: q.replyTo } : {}), origin: q.origin ?? null, receipt: q.receipt } },

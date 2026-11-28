@@ -865,8 +865,8 @@ export type EmberSettings = {
   scheduledSessionBindings: Record<string, string>;
   /** Archive finished scheduled-task runs once they're a day old. */
   autoArchiveScheduledRuns: boolean;
-  /** Desktop-only, default on. Checks never download or install automatically. */
-  automaticUpdateChecks?: boolean;
+  /** Desktop only. No saved choice means no automatic checks. */
+  updateCheckConsent?: 'allowed' | 'declined';
   avatarOverrides: Record<string, AvatarOverride>;
   avatarAssignments: Record<string, AvatarAssignment>;
   projectColorAssignments: Record<string, number>;

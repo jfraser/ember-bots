@@ -1,4 +1,5 @@
 import type { EventEmitter } from 'node:events';
+import type { OutgoingHttpHeaders } from 'node:http';
 
 export type UpdateSnapshot = {
   lastCheckedAt?: number;
@@ -14,6 +15,7 @@ export type UpdateAction = 'check' | 'download' | 'restart';
 export type Updater = Pick<EventEmitter, 'on' | 'removeListener'> & {
   autoDownload: boolean; autoInstallOnAppQuit: boolean; allowPrerelease: boolean; allowDowngrade: boolean;
   channel: string | null; checkForUpdates(): Promise<{ isUpdateAvailable?: boolean; updateInfo: { version: string } } | null>;
+  requestHeaders?: OutgoingHttpHeaders | null;
   downloadUpdate(): Promise<string[]>;
 };
 export function updateEligibility(options: { packaged: boolean; canary: boolean; version: string; stableDistribution?: boolean; platform: string; appImage?: string; windowsInstalled?: boolean }): { enabled: boolean; supported: boolean; message?: string } {
@@ -38,13 +40,17 @@ function newer(current: string, next: string): boolean {
 export class UpdateController {
   private state: UpdateSnapshot;
   private busy = false;
+  private networkOperation?: 'automatic' | 'user';
   private disposed = false;
   private readonly swallowError = () => {
     if (!this.busy && this.state.phase === 'downloaded') this.publish({ phase: 'error', message: 'Ember could not start the update installer. Keep using this version, then choose Retry.' });
   };
-  constructor(private readonly updater: Updater | undefined, version: string, eligibility: ReturnType<typeof updateEligibility>, private readonly changed: (state: UpdateSnapshot) => void, private readonly restart: () => void, private readonly prepare: () => Promise<void> = async () => {}) {
+  constructor(private readonly updater: Updater | undefined, version: string, eligibility: ReturnType<typeof updateEligibility>, private readonly changed: (state: UpdateSnapshot) => void, private readonly restart: () => void, private readonly prepare: () => Promise<void> = async () => {}, private readonly automaticChecksAllowed: () => boolean = () => false) {
     this.state = { phase: eligibility.enabled ? 'idle' : 'disabled', currentVersion: version, supported: eligibility.supported, ...(eligibility.message ? { message: eligibility.message } : {}) };
     if (updater) {
+      // electron-updater otherwise sends the persistent .updaterId to GitHub on metadata
+      // checks. Rollout eligibility is calculated locally; the server needs no installation ID.
+      updater.requestHeaders = { ...updater.requestHeaders, 'x-user-staging-id': '' };
       updater.autoDownload = false;
       updater.autoInstallOnAppQuit = false;
       updater.channel = 'latest';
@@ -59,7 +65,12 @@ export class UpdateController {
       this.state = { ...this.state, lastCheckedAt: at, lastCheckResult: result as UpdateSnapshot['lastCheckResult'] };
     }
   }
+  /** The first window may already be subscribed while main is loading electron-updater. */
+  announceReady() { if (!this.disposed) this.changed(this.snapshot()); }
   snapshot(): UpdateSnapshot { return { ...this.state }; }
+  requestAllowed(): boolean {
+    return !this.disposed && (this.networkOperation === 'user' || (this.networkOperation === 'automatic' && this.automaticChecksAllowed()));
+  }
   isBusy(): boolean { return this.busy; }
   private publish(patch: Partial<UpdateSnapshot>) { if (this.disposed) return; this.state = { ...this.state, ...patch }; this.changed(this.snapshot()); }
   async action(action: UpdateAction, quiet = false): Promise<UpdateSnapshot> {
@@ -80,10 +91,12 @@ export class UpdateController {
     if (action === 'download' && (!this.state.version || !['available', 'error'].includes(this.state.phase))) return this.snapshot();
     if (action === 'check' && ['downloaded', 'available'].includes(this.state.phase)) return this.snapshot();
     this.busy = true;
+    this.networkOperation = action === 'check' && quiet ? 'automatic' : 'user';
     const progress = (value: { percent?: number }) => { if (typeof value.percent === 'number' && Number.isFinite(value.percent)) this.publish({ progress: Math.max(0, Math.min(100, value.percent)) }); };
     try {
       if (action === 'check') {
         if (!quiet) this.publish({ phase: 'checking', version: undefined, progress: undefined, message: 'Ember is checking GitHub for a stable update…' });
+        if (!this.requestAllowed()) return this.snapshot();
         const result = await this.updater.checkForUpdates();
         const version = result?.updateInfo.version;
         const available = result?.isUpdateAvailable === true && version && newer(this.state.currentVersion, version);
@@ -99,7 +112,7 @@ export class UpdateController {
     } catch {
       if (action === 'check') this.publish({ lastCheckedAt: Date.now(), lastCheckResult: 'failed' });
       if (!(quiet && action === 'check')) this.publish({ phase: 'error', progress: undefined, message: action === 'check' ? 'Ember could not check GitHub for updates. Check your connection, then choose Retry.' : 'Ember could not download or verify this update. Keep using this version, then choose Retry.' });
-    } finally { this.updater.removeListener('download-progress', progress); this.busy = false; }
+    } finally { this.networkOperation = undefined; this.updater.removeListener('download-progress', progress); this.busy = false; }
     return this.snapshot();
   }
   dispose() { this.disposed = true; this.updater?.removeListener('error', this.swallowError); }

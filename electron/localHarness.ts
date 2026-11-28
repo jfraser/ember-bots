@@ -472,9 +472,16 @@ export const startLocalHarness = async (options: LocalHarnessOptions): Promise<{
     try {
       fs.writeSync(log, `\n${new Date(now()).toISOString()} Ember starting the bundled harness\n`);
       const spawnFn = options.spawn ?? spawn;
-      spawned = spawnFn(binaryPath, [], {
+      // The bundled Bun reporter honors a custom URL before its off switch. Clear
+      // inherited spellings (Windows env is case-insensitive) *before* starting Kiln.
+      const inherited = Object.entries(process.env).filter(([key]) =>
+        !/^(DO_NOT_TRACK|BUN_ENABLE_CRASH_REPORTING|BUN_CRASH_REPORT_URL)$/i.test(key));
+      spawned = spawnFn(binaryPath, ['--kiln-native-env-ready'], {
         env: {
-          ...process.env,
+          ...Object.fromEntries(inherited),
+          BUN_CRASH_REPORT_URL: '',
+          BUN_ENABLE_CRASH_REPORTING: '0',
+          DO_NOT_TRACK: '1',
           NODE_USE_SYSTEM_CA: process.env.NODE_USE_SYSTEM_CA ?? '1',
           HEARTH_HOME: home,
           EMBER_HOME: home,

@@ -1,5 +1,5 @@
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import type { Context, JsonValue } from '@earendil-works/chord';
+import { BACKGROUND_CONTEXT, type Context } from '@earendil-works/chord/context';
+import type { JsonValue } from '@earendil-works/chord/json';
 import { defineDoc, InboxDoc, LiveDoc, type ConversationId, type Harness, type SubmissionId, type Tx } from '@earendil-works/pi-durable';
 import { QuestionsDoc } from './ask';
 import { MetaDoc } from './meta';
@@ -131,7 +131,7 @@ const finish = async (harness: Harness, id: ConversationId, token: string, conte
     // human turn; normal SDK FIFO then places one message at each subsequent turn boundary.
     for (const item of inbox.items) if (item.mode === 'steer') item.mode = 'followUp';
     const count = human.length;
-    await conversation.submit(tx, { type: 'continue', requestId: `hearth.stop-queue:${token}` });
+    await conversation.admit(tx, { type: 'continue', requestId: `hearth.stop-queue:${token}` });
     await applyRunQueueConfigsInTx(tx, id);
     delete meta.stoppedAt;
     delete doc.pending;

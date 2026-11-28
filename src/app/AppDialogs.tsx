@@ -378,6 +378,7 @@ export function AppDialogs({
             instanceDefaults={settings.instanceDefaults}
             open={onboardingOpen}
             startAtWelcome={Boolean(settings.onboardingStartedAt)}
+            updateCheckConsent={settings.updateCheckConsent}
             state={onboardingState}
             projectUsageByInstance={projectUsageByInstance}
             models={modelsByInstance[onboardingState.targetInstanceId ?? '']?.models ?? []}

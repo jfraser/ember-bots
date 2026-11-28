@@ -12,7 +12,7 @@ import { modelRefKey, type ModelRef, type ModelOption } from '../types';
  */
 
 /** The steps, in the order they are drawn when every one applies. */
-export type OnboardingStepId = 'welcome' | 'connection' | 'token' | 'providers' | 'first-agent' | 'privacy';
+export type OnboardingStepId = 'welcome' | 'connection' | 'token' | 'providers' | 'first-agent' | 'updates' | 'privacy';
 
 export type OnboardingStep = {
   id: OnboardingStepId;
@@ -32,6 +32,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
   { id: 'token', title: 'Your token', summary: 'The password for connecting to Kiln' },
   { id: 'providers', title: 'Choose an AI', summary: 'Sign in or add an access code' },
   { id: 'first-agent', title: 'First bot', summary: 'Pick a folder and say hello' },
+  { id: 'updates', title: 'Update checks', summary: 'Choose whether Ember checks for updates' },
   { id: 'privacy', title: 'Yours to use', summary: 'Privacy, people and support' },
 ];
 
@@ -66,8 +67,9 @@ export const needsOnboarding = (state: OnboardingState, dismissedAt: number | nu
   return !state.localReady && !state.remoteReady;
 };
 
-/** Optional computer and networking instructions stay collapsed on the connection page. */
-export const stepsFor = (_state: OnboardingState): OnboardingStep[] => [...ONBOARDING_STEPS];
+/** Update checks belong to the desktop installation, not the connected Kiln. */
+export const stepsFor = (_state: OnboardingState, supportsUpdateChecks = false): OnboardingStep[] =>
+  ONBOARDING_STEPS.filter(step => step.id !== 'updates' || supportsUpdateChecks);
 
 /**
  * Whether a step's `compact` form should be drawn instead of the full one.
@@ -98,6 +100,7 @@ export const stepStates = (state: OnboardingState, problem?: string | null): Rec
   token: state.localReady ? { kind: 'done' } : { kind: 'pending' },
   providers: { kind: 'pending' },
   'first-agent': { kind: 'pending' },
+  updates: { kind: 'pending' },
   privacy: { kind: 'pending' },
 });
 

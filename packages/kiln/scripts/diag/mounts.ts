@@ -46,7 +46,7 @@ await Bun.write(auth, "{}");
 
 const storage = await openNodeSqliteStorage(copy);
 const { models } = await hearthModels(auth);
-const harness = await Harness.open(storage, { models, registry: hearthRegistry(scratch, { namespaces: [] }) }, context);
+const harness = await Harness.open(storage, { models, registry: hearthRegistry(scratch) }, context);
 sample("harness open, nothing mounted");
 
 const ids: number[] = [];

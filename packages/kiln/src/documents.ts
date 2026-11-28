@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import {
   AgentDoc,
   defineDoc,
@@ -22,6 +22,7 @@ import {
   type TaskId,
   type ToolExecutionApi,
   type ToolExecutionResult,
+  type ToolPark,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { getOrThrow } from "@earendil-works/pi-durable/env";
@@ -144,7 +145,7 @@ export const withFileToolProvenance = (tool: ToolRegistration): ToolRegistration
   if (!FILE_TOOL_NAMES.has(tool.name)) return tool;
   return {
     ...tool,
-    execute: async (args, api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult> => {
+    execute: async (args, api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult | ToolPark> => {
       let lastReportedDetails: unknown;
       const trackedApi: ToolExecutionApi = {
         ...api,
@@ -154,7 +155,7 @@ export const withFileToolProvenance = (tool: ToolRegistration): ToolRegistration
         },
       };
       const result = await tool.execute(args, trackedApi, context);
-      if (result.isError === true || !api.env) {
+      if (result.kind !== undefined || result.isError === true || !api.env) {
         return result;
       }
       let provenance: FileToolProvenance | undefined;
@@ -210,9 +211,9 @@ export const withFileToolProvenance = (tool: ToolRegistration): ToolRegistration
  */
 export const withCodemodeProvenance = (tool: ToolRegistration): ToolRegistration => ({
   ...tool,
-  execute: async (args, api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult> => {
+  execute: async (args, api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult | ToolPark> => {
     const result = await tool.execute(args, api, context);
-    if (result.isError === true || typeof api.snapshot !== "function") {
+    if (result.kind !== undefined || result.isError === true || typeof api.snapshot !== "function") {
       return result;
     }
     try {

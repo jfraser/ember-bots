@@ -1,4 +1,4 @@
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { arr, bool, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { defineTool, section, type DocumentReader, type Harness, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { TaskRunner } from "./scheduler";

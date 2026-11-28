@@ -26,7 +26,6 @@ import {
   CODEMODE_TOOL_NAME,
   CodemodeStoreDoc,
   createCodemodeExtension,
-  type CodemodeNamespace,
 } from "@earendil-works/pi-durable/codemode";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
 
@@ -196,8 +195,6 @@ export const codemodeEnabled = (env: Record<string, string | undefined>): boolea
 };
 
 export type HearthCodemodeOptions = {
-  /** Groups of tools by name prefix (MCP servers), for the `codemode` section and tool search. */
-  namespaces?: readonly CodemodeNamespace[];
   /** Where `HEARTH_CODEMODE` is read from; defaults to `process.env`. */
   env?: Record<string, string | undefined>;
 };
@@ -222,11 +219,7 @@ export const hearthCodemodeExtensions = (
   }
   const sandbox = createCodemodeSandbox();
   const extensions: Extension[] = [
-    createCodemodeExtension({
-      sandbox,
-      ...(options.namespaces === undefined ? {} : { namespaces: options.namespaces }),
-      models: true,
-    }),
+    createCodemodeExtension({ sandbox, models: true }),
     createToolSearchExtension(),
     Scratchpad,
   ];

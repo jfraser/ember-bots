@@ -1,3 +1,8 @@
+## Unreleased
+
+- Desktop update checks are now opt-in. Choose automatic GitHub checks during onboarding or in Settings; **Check now** authorizes only one check. Upgrading from a version with checks on by default does not opt you in. Ember does not send analytics or crash reports with either choice.
+- The bundled Kiln and standalone Tinder now use pi-durable 1.7.0. This changes stored task formats, not Ember's network protocol; see the [Kiln changelog](packages/kiln/CHANGELOG.md) before downgrading a development build.
+
 ## 1.26.0 — 2026-11-22
 
 ### Added

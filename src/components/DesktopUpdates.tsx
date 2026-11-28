@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import UpdateCheckSummary from './UpdateCheckSummary';
+import { useDesktopUpdateSnapshot } from '../hooks/useDesktopUpdateSnapshot';
 import type { UpdateSnapshot } from '../types';
 
 const releases = 'https://github.com/noemit/ember-bots/releases';
@@ -19,35 +20,14 @@ function updateCopy(state: UpdateSnapshot): string {
 }
 
 /** The desktop owns discovery and installation. Rendering this never starts a network check. */
-export default function DesktopUpdates({ placement = 'toolbar' }: { placement?: 'toolbar' | 'settings' }) {
-  const enabled = window.ember.capabilities?.desktopUpdates === true;
-  const [snapshot, setSnapshot] = React.useState<UpdateSnapshot | null>(null);
+export default function DesktopUpdates({ placement = 'toolbar', children }: { placement?: 'toolbar' | 'settings'; children?: React.ReactNode }) {
+  const { enabled, supportsChecks, snapshot: reported, setSnapshot, revision } = useDesktopUpdateSnapshot();
+  // If main was still starting, offer the existing manual Retry without assuming support for consent.
+  const snapshot: UpdateSnapshot | null = reported === undefined ? { phase: 'error', currentVersion: '', supported: true } : reported;
   const [open, setOpen] = React.useState(false);
   const [confirm, setConfirm] = React.useState(false);
   const [pending, setPending] = React.useState(false);
   const [checked, setChecked] = React.useState(false);
-  const revision = React.useRef(0);
-
-  React.useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    const received = () => { revision.current += 1; };
-    const unsubscribe = window.ember.onUpdateState?.((state) => {
-      received();
-      if (active) setSnapshot(state);
-    });
-    const started = revision.current;
-    void Promise.resolve(window.ember.getUpdateState?.()).then((state) => {
-      // Main may still be starting when the first window asks. Leave a recoverable state,
-      // rather than a permanent loading dialog; later desktop broadcasts replace it.
-      if (!state) throw new Error('Desktop updater is still starting');
-      if (active && revision.current === started) setSnapshot(state);
-    }).catch(() => {
-      if (active && revision.current === started) setSnapshot({ phase: 'error', currentVersion: '', supported: true });
-    });
-    return () => { active = false; unsubscribe?.(); };
-  }, [enabled]);
-
   const act = async (action: 'check' | 'download' | 'restart') => {
     if (pending || !window.ember.updateAction) return;
     setPending(true);
@@ -58,7 +38,7 @@ export default function DesktopUpdates({ placement = 'toolbar' }: { placement?: 
       if (revision.current === started) setSnapshot(state);
       if (action === 'check') setChecked(true);
     } catch {
-      if (revision.current === started) setSnapshot((state) => ({ currentVersion: state?.currentVersion ?? '', version: state?.version, supported: state?.supported ?? true, phase: 'error' }));
+      if (revision.current === started) setSnapshot((state) => state ? { ...state, phase: 'error' } : undefined);
     } finally {
       setPending(false);
     }
@@ -72,6 +52,7 @@ export default function DesktopUpdates({ placement = 'toolbar' }: { placement?: 
 
   return <>
     {placement === 'settings' ? <div className="space-y-3">
+      {supportsChecks ? children : null}
       <UpdateCheckSummary snapshot={snapshot} />
       <div className="flex flex-wrap items-center gap-2">
         {snapshot?.supported && snapshot.phase !== 'disabled' ? <Button size="sm" variant="outline" disabled={busy} onClick={() => { void act('check'); }}>{snapshot.phase === 'downloading' ? 'Downloading…' : busy ? 'Checking…' : 'Check now'}</Button> : <p className="text-xs text-muted-foreground">{snapshot ? updateCopy(snapshot) : null}</p>}

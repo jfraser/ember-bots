@@ -1,5 +1,4 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Context } from "@earendil-works/chord";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import {
   AgentDoc,
   defineDoc,
@@ -192,6 +191,7 @@ const gateFileTool = (tool: ToolRegistration): Wrap =>
   wrapTool(tool, (installed) => gateTool(withAbortRace(withFileToolProvenance(installed))));
 
 const gateByName = (name: string, requiresApproval?: (args: unknown) => boolean): Wrap => ({
+  kind: "tool",
   tool: name,
   wrap: (installed: ToolRegistration) => gateTool(withAbortRace(installed), requiresApproval),
 });
@@ -210,7 +210,7 @@ export const Approvals = defineExtension({
     gateFileTool(createWriteTool()),
     gateFileTool(createEditTool()),
     gate(createBashTool()),
-    { tool: CODEMODE_TOOL_NAME, wrap: (installed: ToolRegistration) => withCodemodeProvenance(installed) },
+    { kind: "tool", tool: CODEMODE_TOOL_NAME, wrap: (installed: ToolRegistration) => withCodemodeProvenance(installed) },
     gateByName("schedule", requiresScheduleApproval),
     gateByName("agents", requiresAgentsApproval),
   ],

@@ -3,9 +3,10 @@ import {
   wrapTool,
   type ToolExecutionApi,
   type ToolExecutionResult,
+  type ToolPark,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import {
   leftoverNote,
@@ -48,7 +49,7 @@ export const watchBash = (tool: ToolRegistration, options: WatchOptions = {}): T
   const platform = options.platform ?? process.platform;
   return {
     ...tool,
-    execute: async (args, api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult> => {
+    execute: async (args, api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult | ToolPark> => {
       const conversationId = Number(api.conversationId);
       if (!Number.isSafeInteger(conversationId) || conversationId <= 0) return tool.execute(args, api, context);
       // Linux only, deliberately.
@@ -64,7 +65,8 @@ export const watchBash = (tool: ToolRegistration, options: WatchOptions = {}): T
       if (platform !== "linux") return tool.execute(args, api, context);
       const current = (): LeftProcess[] => scan({ fresh: true }).byConversation.get(conversationId) ?? [];
       const before = new Set(current().map((entry) => entry.pid));
-      const result: ToolExecutionResult = await tool.execute(args, api, context);
+      const result = await tool.execute(args, api, context);
+      if (result.kind !== undefined) return result;
       const fresh = current().filter((entry) => !before.has(entry.pid));
       if (fresh.length === 0) return result;
       return {

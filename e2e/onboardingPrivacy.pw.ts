@@ -8,7 +8,7 @@ for (const theme of ['stone', 'graphite']) {
     await wizard.getByRole('button', { name: /6\. Yours to use/ }).click();
     await expect(wizard.getByRole('heading', { name: 'Free, open source, and private.' })).toBeVisible();
     await expect(wizard).toContainText('Your chosen AI provider receives');
-    await expect(wizard).toContainText('updates and model catalogues');
+    await expect(wizard).toContainText(/only checks GitHub.*when you ask or turn on automatic checks/);
     await expect(wizard.getByRole('button', { name: 'Finish', exact: true })).toBeDisabled();
     await expect(wizard.getByRole('button', { name: 'Back', exact: true })).toBeInViewport();
     await page.evaluate(() => {
