@@ -133,7 +133,11 @@ export const runKiln = async (): Promise<void> => {
   const mcpConfigPath = join(config.home, "mcp.json");
   const registry = hearthRegistry(config.home);
   // Each loaded server declares its own namespace, including one that lists no tools yet.
-  const mcp = await installMcpExtensions(registry, readMcpConfig(mcpConfigPath), mcpConfigPath);
+  // A misconfigured mcp.json (such as colliding tool aliases) skips MCP instead of aborting boot.
+  const mcp = await installMcpExtensions(registry, readMcpConfig(mcpConfigPath), mcpConfigPath).catch((error: unknown) => {
+    console.error("[hearth] MCP extensions skipped:", error instanceof Error ? error.message : error);
+    return { close: () => {}, summary: { configPath: mcpConfigPath, servers: [] } };
+  });
   // Every command gets two things from the environment Hearth builds:
   //  - `HEARTH_CONVERSATION`, the tag that lets Hearth attribute a process an agent left running to
   //    the session that started it (`src/processes.ts`), and stop it on that session's behalf;

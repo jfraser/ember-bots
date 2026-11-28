@@ -1,8 +1,9 @@
 import type { UpdateSnapshot } from '../types';
 
 /** Quiet check results belong in Settings, not in an attention chip. */
-export default function UpdateCheckSummary({ snapshot }: { snapshot: UpdateSnapshot | null }) {
-  if (!snapshot) return <p className="text-xs text-muted-foreground">Ember is reading the desktop update status…</p>;
+export default function UpdateCheckSummary({ snapshot }: { snapshot: UpdateSnapshot | null | undefined }) {
+  if (snapshot === null) return <p className="text-xs text-muted-foreground">Ember is reading the desktop update status…</p>;
+  if (snapshot === undefined) return <p className="text-xs text-muted-foreground">Ember could not read its desktop update status. Restart Ember to try again, or open Releases below.</p>;
   const result = snapshot.lastCheckResult === 'failed' ? 'Ember could not check GitHub. Check your connection, then choose Check now.'
     : snapshot.lastCheckResult === 'available' ? 'A newer stable Ember release is available.'
     : snapshot.lastCheckResult === 'current' ? 'Ember is up to date with the stable GitHub release.' : 'Ember has not checked GitHub yet.';

@@ -22,8 +22,7 @@ function updateCopy(state: UpdateSnapshot): string {
 /** The desktop owns discovery and installation. Rendering this never starts a network check. */
 export default function DesktopUpdates({ placement = 'toolbar', children }: { placement?: 'toolbar' | 'settings'; children?: React.ReactNode }) {
   const { enabled, supportsChecks, snapshot: reported, setSnapshot, revision } = useDesktopUpdateSnapshot();
-  // If main was still starting, offer the existing manual Retry without assuming support for consent.
-  const snapshot: UpdateSnapshot | null = reported === undefined ? { phase: 'error', currentVersion: '', supported: true } : reported;
+  const snapshot: UpdateSnapshot | null = reported ?? null;
   const [open, setOpen] = React.useState(false);
   const [confirm, setConfirm] = React.useState(false);
   const [pending, setPending] = React.useState(false);
@@ -53,12 +52,12 @@ export default function DesktopUpdates({ placement = 'toolbar', children }: { pl
   return <>
     {placement === 'settings' ? <div className="space-y-3">
       {supportsChecks ? children : null}
-      <UpdateCheckSummary snapshot={snapshot} />
+      <UpdateCheckSummary snapshot={reported} />
       <div className="flex flex-wrap items-center gap-2">
-        {snapshot?.supported && snapshot.phase !== 'disabled' ? <Button size="sm" variant="outline" disabled={busy} onClick={() => { void act('check'); }}>{snapshot.phase === 'downloading' ? 'Downloading…' : busy ? 'Checking…' : 'Check now'}</Button> : <p className="text-xs text-muted-foreground">{snapshot ? updateCopy(snapshot) : null}</p>}
+        {snapshot?.supported && snapshot.phase !== 'disabled' ? <Button size="sm" variant="outline" disabled={busy} onClick={() => { void act('check'); }}>{snapshot.phase === 'downloading' ? 'Downloading…' : busy ? 'Checking…' : 'Check now'}</Button> : snapshot ? <p className="text-xs text-muted-foreground">{updateCopy(snapshot)}</p> : null}
         <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>Update details</Button>
         {attention ? <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>{label}</Button> : null}
-        {snapshot && !snapshot.supported ? <Button size="sm" variant="outline" onClick={() => void window.ember.openExternal(releases)}>Open Releases</Button> : null}
+        {reported === undefined || (snapshot && !snapshot.supported) ? <Button size="sm" variant="outline" onClick={() => void window.ember.openExternal(releases)}>Open Releases</Button> : null}
       </div>
     </div> : attention ? <button type="button" className={`no-drag shrink-0 rounded-full border px-2.5 py-1 text-[11.5px] focus-visible:outline-2 focus-visible:outline-ring ${attention ? 'border-highlight/40 text-foreground' : 'text-muted-foreground hover:text-foreground'}`} onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={`${label}${snapshot?.phase === 'downloading' && progress !== undefined ? ` · ${progress}%` : ''}`}>
       <span role="status">{label}{snapshot?.phase === 'downloading' && progress !== undefined ? ` · ${progress}%` : ''}</span>
@@ -69,7 +68,7 @@ export default function DesktopUpdates({ placement = 'toolbar', children }: { pl
           <DialogTitle>{confirm ? 'Restart Ember and install?' : 'Ember updates'}</DialogTitle>
           <DialogDescription>{confirm
             ? 'Restarting Ember stops its bundled Kiln, including running chats and tasks. Wait for that work to finish before restarting. Standalone Kilns, including Tinder-managed Kilns, keep running. Ember will not send an abort command.'
-            : snapshot ? updateCopy(snapshot) : 'Ember is reading the desktop update status…'}</DialogDescription>
+            : snapshot ? updateCopy(snapshot) : reported === undefined ? 'Ember could not read its desktop update status. Restart Ember to try again, or open Releases to download the latest version manually.' : 'Ember is reading the desktop update status…'}</DialogDescription>
         </DialogHeader>
         {!confirm && snapshot && <div className="space-y-3 text-sm">
           {snapshot.currentVersion && <p className="text-muted-foreground">Installed: Ember {snapshot.currentVersion}</p>}

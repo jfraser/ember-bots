@@ -159,3 +159,44 @@ test('revocation while the automatic receipt flushes prevents the request and re
   finish(); await pending;
   expect({ calls, last, next }).toEqual({ calls: 0, last: 0, next: 0 });
 });
+
+test('revocation mid-flight during an automatic check restores the 24h window whether the check resolves or rejects', async () => {
+  let enabled = true, last = 0, next = 0;
+  let settle!: () => void;
+  const runner = new DailyUpdateChecks({
+    enabled: () => enabled,
+    lastAttempt: () => last,
+    nextAttempt: () => next,
+    now: () => DAY,
+    recordAttempt: async (at, due) => { last = at; next = due; },
+    check: async () => {
+      await new Promise<void>((resolve) => { settle = resolve; });
+      return { phase: 'idle', supported: true, currentVersion: '1.0.0' };
+    },
+  });
+  const first = runner.check();
+  await Promise.resolve();
+  expect(last).toBe(DAY);
+  enabled = false;
+  settle();
+  await first;
+  expect({ last, next }).toEqual({ last: 0, next: 0 });
+
+  enabled = true;
+  let rejectCheck!: (err: Error) => void;
+  const failingRunner = new DailyUpdateChecks({
+    enabled: () => enabled,
+    lastAttempt: () => last,
+    nextAttempt: () => next,
+    now: () => DAY,
+    recordAttempt: async (at, due) => { last = at; next = due; },
+    check: async () => new Promise((_, reject) => { rejectCheck = reject; }),
+  });
+  const second = failingRunner.check();
+  await Promise.resolve();
+  expect(last).toBe(DAY);
+  enabled = false;
+  rejectCheck(new Error('ERR_BLOCKED_BY_CLIENT'));
+  await expect(second).rejects.toThrow('ERR_BLOCKED_BY_CLIENT');
+  expect({ last, next }).toEqual({ last: 0, next: 0 });
+});

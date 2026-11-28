@@ -119,6 +119,11 @@ test('rejects ambiguous MCP aliases before any server is installed', async () =>
   expect(registry.snapshot().tools()).toHaveLength(0);
 });
 
+test('kiln startup catches MCP extension collisions instead of crashing the daemon', async () => {
+  const indexSource = await Bun.file(join(here, '..', 'src', 'index.ts')).text();
+  expect(indexSource).toMatch(/installMcpExtensions\([^\n]+\)\.catch\(/);
+});
+
 test('commonActionPrefix/actionNameOf strip the shared tool-name prefix', () => {
   expect(commonActionPrefix(['browser_navigate', 'browser_click', 'browser_take_screenshot'])).toBe('browser_');
   expect(commonActionPrefix(['echo'])).toBe('');

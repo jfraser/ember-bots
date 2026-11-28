@@ -7,6 +7,8 @@ import { spawn } from 'node:child_process';
 import { generateToken } from '../packages/kiln/src/token';
 import { bunReportingOff, nativeEnvArg, withoutBunReporting } from '../packages/kiln/src/bunReporting';
 
+declare const KILN_STANDALONE: boolean | undefined; // Defined only by the standalone build.
+
 /**
  * Tinder (`ember` / `tinder`) — launcher and setup CLI for Ember & Kiln.
  *
@@ -202,12 +204,15 @@ export const serviceFilePath = (opts: ServiceConfigOptions): string => {
  */
 export const generateServiceConfig = (opts: ServiceConfigOptions): string => {
   const compiled = import.meta.url.includes('$bunfs');
+  const standaloneBootstrap = compiled && typeof KILN_STANDALONE !== 'undefined' && KILN_STANDALONE;
   if (compiled && opts.harnessDir && !opts.launchCommand) {
     throw new Error('Tinder includes Kiln. Omit --harness-dir to configure its service, or use the source CLI for a custom checkout.');
   }
   const command = opts.launchCommand ?? (opts.harnessDir
     ? [process.execPath, 'run', path.join(opts.harnessDir, 'src', 'index.ts')]
-    : [process.execPath, compiled ? nativeEnvArg : fileURLToPath(import.meta.url), 'serve']);
+    : compiled
+      ? [process.execPath, ...(standaloneBootstrap ? [nativeEnvArg] : []), 'serve']
+      : [process.execPath, fileURLToPath(import.meta.url), 'serve']);
   const systemdQuote = (value: string) => '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%') + '"';
   const xml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 

@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { nativeEnvArg, nativeEnvReexecArg } from '../packages/kiln/src/bunReporting';
+import { shouldReexecNativeEnv } from '../packages/kiln/src/systemCa';
 
 test.skipIf(process.platform !== 'linux')('compiled Bun verifies HTTPS and WSS against system roots unless opted out', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'kiln-system-ca-'));
@@ -95,4 +97,17 @@ test('the source Tinder entry keeps its script and arguments when no trust polic
     env, encoding: 'utf8', timeout: 5000,
   });
   expect(output).toContain('Unified Launcher');
+});
+
+test('shouldReexecNativeEnv never loops after re-exec even if .env re-populates BUN_CRASH_REPORT_URL on Windows', () => {
+  const cleanEnv = { BUN_ENABLE_CRASH_REPORTING: '0', DO_NOT_TRACK: '1', BUN_CRASH_REPORT_URL: '', NODE_USE_SYSTEM_CA: '1' };
+  expect(shouldReexecNativeEnv(['kiln', '/$bunfs/root/kiln', 'serve'], cleanEnv))
+    .toEqual({ stripArg: false, reexec: true });
+  expect(shouldReexecNativeEnv(['kiln', '/$bunfs/root/kiln', nativeEnvArg, 'serve'], cleanEnv))
+    .toEqual({ stripArg: true, reexec: false });
+  expect(shouldReexecNativeEnv(['kiln', '/$bunfs/root/kiln', nativeEnvArg, 'serve'], { ...cleanEnv, BUN_CRASH_REPORT_URL: 'https://from-dotenv.example' }))
+    .toEqual({ stripArg: true, reexec: true });
+  // After one re-exec, never spawn again even when empty env vars cannot mask .env (Windows).
+  expect(shouldReexecNativeEnv(['kiln', '/$bunfs/root/kiln', nativeEnvReexecArg, 'serve'], { ...cleanEnv, BUN_CRASH_REPORT_URL: 'https://from-dotenv.example' }))
+    .toEqual({ stripArg: true, reexec: false });
 });

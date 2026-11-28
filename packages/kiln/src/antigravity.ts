@@ -537,16 +537,6 @@ async function readSse(
       }
     }
 
-    const finishReason = response.candidates?.[0]?.finishReason;
-    if (finishReason) {
-      output.rawStopReason = finishReason;
-      // This transport decodes raw SSE, not the Google SDK enum. Unknown reasons fail closed.
-      if (finishReason === "STOP") output.stopReason = "stop";
-      else if (finishReason === "MAX_TOKENS" || finishReason === "CONTINUATION") output.stopReason = "length";
-      else throw new Error(`Antigravity ended the response (${bounded(finishReason)}). Review the request before trying again.`);
-      if (blocks.some((item) => item.type === "toolCall") && output.stopReason === "stop") output.stopReason = "toolUse";
-    }
-
     const usage = response.usageMetadata;
     if (usage) {
       const cacheRead = usage.cachedContentTokenCount ?? 0;
@@ -561,6 +551,16 @@ async function readSse(
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
       };
       calculateCost(model, output.usage);
+    }
+
+    const finishReason = response.candidates?.[0]?.finishReason;
+    if (finishReason) {
+      output.rawStopReason = finishReason;
+      // This transport decodes raw SSE, not the Google SDK enum. Unknown reasons fail closed.
+      if (finishReason === "STOP") output.stopReason = "stop";
+      else if (finishReason === "MAX_TOKENS" || finishReason === "CONTINUATION") output.stopReason = "length";
+      else throw new Error(`Antigravity ended the response (${bounded(finishReason)}). Review the request before trying again.`);
+      if (blocks.some((item) => item.type === "toolCall") && output.stopReason === "stop") output.stopReason = "toolUse";
     }
 
     if (signal?.aborted) throw new Error("Request was aborted.");

@@ -48,8 +48,16 @@ export class DailyUpdateChecks {
         try { await this.options.recordAttempt(restoreLast, restoreNext); } catch { /* Best-effort rollback of skipped window. */ }
         return undefined;
       }
-      const snapshot = await this.options.check(!manual);
-      if (!manual && snapshot.phase === 'downloading') {
+      let snapshot: UpdateSnapshot;
+      try {
+        snapshot = await this.options.check(!manual);
+      } catch (error) {
+        if (!manual && !this.options.enabled()) {
+          try { await this.options.recordAttempt(restoreLast, restoreNext); } catch { /* Best-effort rollback of cancelled window. */ }
+        }
+        throw error;
+      }
+      if (!manual && (snapshot.phase === 'downloading' || !this.options.enabled())) {
         try { await this.options.recordAttempt(restoreLast, restoreNext); } catch { /* Best-effort rollback of skipped window. */ }
       }
       return snapshot;

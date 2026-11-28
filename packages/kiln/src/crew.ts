@@ -8,6 +8,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import {
   LiveDoc,
+  ToolTask,
+  hook,
   type ConversationId,
   type ConversationRecord,
   type Cursor,
@@ -588,45 +590,34 @@ export type CrewSupervisor = { stop(): void; runOnce(): Promise<number> };
  */
 export const SPAWN_GUARD = "hearth-spawn-guard";
 
-type GuardApi = {
-  readonly conversationId: ConversationId;
-  snapshot(token: typeof MetaDoc, id: ConversationId, context: Context): Promise<{ delegates?: boolean } | undefined>;
-  snapshot(
-    token: typeof SessionsDoc,
-    id: ConversationId,
-    context: Context
-  ): Promise<SessionsState | undefined>;
-};
-
-export const spawnGuard: Extension = ({
+export const spawnGuard: Extension = {
   name: SPAWN_GUARD,
   tools: [],
   hooks: [
-    {
-      task: "tool",
-      handlers: {
-        beforeTool: async (call: { readonly name: string; readonly arguments?: unknown }, api: GuardApi, context: Context) => {
-          if (call.name !== "session") return undefined;
-          // `arguments` is already validated against the tool's schema by the time hooks run, so a
-          // missing `action` cannot happen here, but this stays total anyway.
-          const args = (call.arguments ?? {}) as { action?: unknown; kind?: unknown };
-          if (args.action !== "spawn") return undefined;
-          const meta = await api.snapshot(MetaDoc, api.conversationId, context);
-          if (meta?.delegates === false) return { block: DELEGATION_OFF };
-          // Only a worker counts against the loop guards; a peer is an explicit, visible session.
-          if (args.kind === "peer") return undefined;
-          const state = (await api.snapshot(SessionsDoc, api.conversationId, context)) ?? {
-            generation: 0,
-            items: {},
-            spawnedAt: [],
-          };
-          const refusal = spawnRefusal(state, Date.now());
-          return refusal === undefined ? undefined : { block: spawnRefusalText(refusal) };
-        },
+    hook(ToolTask, {
+      beforeTool: async (call, api, context) => {
+        if (call.name !== "session") return undefined;
+        // `arguments` is already validated against the tool's schema by the time hooks run, so a
+        // missing `action` cannot happen here, but this stays total anyway.
+        const args = (call.arguments ?? {}) as { action?: unknown; kind?: unknown; name?: unknown };
+        if (args.action !== "spawn") return undefined;
+        const meta = await api.snapshot(MetaDoc, api.conversationId, context);
+        if (meta?.delegates === false) return { block: DELEGATION_OFF };
+        // Only a worker counts against the loop guards; a peer is an explicit, visible session.
+        if (args.kind === "peer") return undefined;
+        const state = (await api.snapshot(SessionsDoc, api.conversationId, context)) ?? {
+          generation: 0,
+          items: {},
+          spawnedAt: [],
+        };
+        // Replay-safe recovery of an already-spawned worker name stays idempotent.
+        if (typeof args.name === "string" && Object.hasOwn(state.items, args.name)) return undefined;
+        const refusal = spawnRefusal(state, Date.now());
+        return refusal === undefined ? undefined : { block: spawnRefusalText(refusal) };
       },
-    },
+    }),
   ],
-});
+};
 
 /** Tick now then on an interval; overlapping ticks are skipped; errors are logged, not thrown. */
 export const startCrewSupervisor = (

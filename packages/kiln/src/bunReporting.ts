@@ -6,8 +6,9 @@ export const bunReportingOff = {
   DO_NOT_TRACK: '1',
 } as const;
 
-// Private argv marker, consumed by the standalone bootstrap, never read from .env.
+// Private argv markers consumed by the standalone bootstrap, never read from .env.
 export const nativeEnvArg = '--kiln-native-env-ready';
+export const nativeEnvReexecArg = '--kiln-native-env-reexec';
 
 export function withoutBunReporting(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env = { ...base };

@@ -17,7 +17,7 @@ export function useDesktopUpdateSnapshot() {
     });
     const started = revision.current;
     void Promise.resolve(window.ember.getUpdateState?.()).then((state) => {
-      if (active && revision.current === started) setSnapshot(state);
+      if (active && revision.current === started && state) setSnapshot(state);
     }).catch(() => {
       if (active && revision.current === started) setSnapshot(undefined);
     });

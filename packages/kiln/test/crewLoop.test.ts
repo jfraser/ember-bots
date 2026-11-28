@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import { configure, createRegistry, Harness } from "@earendil-works/pi-durable";
+import { configure, createRegistry, Harness, ToolTask } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
@@ -113,6 +113,7 @@ describe("spawn loop guards", () => {
     try {
       const record = await agent(isolated.harness, isolated.directory, { delegates: true });
       expect(SPAWN_GUARD).toBe("hearth-spawn-guard");
+      expect(spawnGuard.hooks![0].task).toBe(ToolTask.definition.name);
       // Delegation off: a plain chat cannot spawn at all.
       await isolated.harness.commit(async (tx) => {
         (await tx.doc(MetaDoc, record.id)).delegates = false;
@@ -143,6 +144,41 @@ describe("spawn loop guards", () => {
     } finally {
       await isolated.harness.close(context);
       await rm(isolated.directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }).catch(() => undefined);
+    }
+  }, 30_000);
+
+  test("the installed spawnGuard hook executes inside the harness on ToolTask", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "hearth-guard-live-"));
+    const faux = fauxProvider();
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const registry = createRegistry();
+    registry.install(CodingTools);
+    registry.install(Sessions);
+    registry.install(spawnGuard);
+    const storage = await openNodeSqliteStorage(join(directory, "hearth.sqlite"));
+    const harness = await Harness.open(
+      storage,
+      { models, registry, env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? process.cwd() }) },
+      context
+    );
+    harness.resume();
+    try {
+      faux.setResponses([WORKER_SPAWN, fauxAssistantMessage([fauxText("understood")])]);
+      const record = await agent(harness, directory, { delegates: false });
+      const submission = await (await harness.conversation(record.id, context))!.submit(
+        { type: "input", content: "Spawn a helper." },
+        context
+      );
+      await submission.wait(context);
+      const entries = (await (await harness.conversation(record.id, context))!.entries({}, 50, undefined, context)).items;
+      const toolResult = entries.find((entry) => entry.kind === "pi.tool-result");
+      const diagnostics = (toolResult?.data as { diagnostics?: Array<{ code?: string; message?: string }> } | undefined)?.diagnostics ?? [];
+      expect(diagnostics.some((d) => d.code === "blocked" && d.message?.includes(DELEGATION_OFF))).toBe(true);
+      expect(await conversationsOf(storage)).toHaveLength(1);
+    } finally {
+      await harness.close(context);
+      await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }).catch(() => undefined);
     }
   }, 30_000);
 

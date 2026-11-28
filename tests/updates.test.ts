@@ -289,3 +289,31 @@ test('an early window receives restored updater readiness without contacting the
   expect(checks).toBe(0);
   expect(controller.requestAllowed()).toBe(false);
 });
+
+test('revoking consent mid-flight does not record a false check failure or publish a late result', async () => {
+  let allowed = true;
+  const { controller, updater, states } = setup(new MockUpdater(), () => allowed);
+  controller.restoreCheckResult(1234, 'current');
+
+  // 1. Mid-flight cancellation rejects checkForUpdates() via netSession.webRequest.
+  let failCheck!: (err: Error) => void;
+  updater.checkForUpdates = () => new Promise((_, reject) => { failCheck = reject; });
+  const cancelled = controller.action('check', true);
+  allowed = false;
+  failCheck(new Error('ERR_BLOCKED_BY_CLIENT'));
+  await cancelled;
+  expect(controller.snapshot()).toMatchObject({ phase: 'idle', lastCheckedAt: 1234, lastCheckResult: 'current' });
+  expect(states).toHaveLength(0);
+
+  // 2. Even if an in-flight quiet response resolves after revocation, it is not published.
+  allowed = true;
+  let resolveCheck!: (res: { isUpdateAvailable: boolean; updateInfo: { version: string } }) => void;
+  updater.checkForUpdates = () => new Promise((resolve) => { resolveCheck = resolve; });
+  const late = controller.action('check', true);
+  allowed = false;
+  resolveCheck({ isUpdateAvailable: true, updateInfo: { version: '1.3.0' } });
+  await late;
+  expect(controller.snapshot()).toMatchObject({ phase: 'idle', lastCheckedAt: 1234, lastCheckResult: 'current' });
+  expect(controller.snapshot().version).toBeUndefined();
+  expect(states).toHaveLength(0);
+});

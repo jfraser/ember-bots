@@ -369,6 +369,8 @@ describe('DiffView line cap', () => {
         await React.act(async () => {
           root.unmount();
         });
+        // Flush Radix FocusScope's unmount setTimeout before tearing down the stub DOM.
+        await new Promise((resolve) => setTimeout(resolve, 10));
       }
     });
   });
@@ -460,6 +462,8 @@ describe('ArchiveDialog initial row cap', () => {
         await React.act(async () => {
           root.unmount();
         });
+        // Flush Radix FocusScope's unmount setTimeout before tearing down the stub DOM.
+        await new Promise((resolve) => setTimeout(resolve, 10));
       }
     });
   });
@@ -521,6 +525,8 @@ describe('useEmberSettings harness refresh on instance updates', () => {
         await React.act(async () => {
           root.unmount();
         });
+        // Flush Radix FocusScope's unmount setTimeout before tearing down the stub DOM.
+        await new Promise((resolve) => setTimeout(resolve, 10));
       }
     });
   });

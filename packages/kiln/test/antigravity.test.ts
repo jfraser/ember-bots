@@ -157,10 +157,22 @@ describe('the Antigravity stream', () => {
     expect(events.at(-1)).toMatchObject({ type: 'done', reason: 'length', message: { rawStopReason: finishReason } });
   });
 
-  test('an unrecognized finish reason is an error, not a successful completion', async () => {
-    serve([{ response: { candidates: [{ finishReason: 'FUTURE_REASON' }] } }]);
+  test('an unrecognized finish reason is an error, not a successful completion, and preserves chunk usage', async () => {
+    serve([{
+      response: {
+        candidates: [{ finishReason: 'FUTURE_REASON' }],
+        usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 15, thoughtsTokenCount: 5, totalTokenCount: 140 },
+      },
+    }]);
     const events = await collect(stream(model, asContext({ messages: [] }), { apiKey }));
-    expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'error', error: { rawStopReason: 'FUTURE_REASON' } });
+    expect(events.at(-1)).toMatchObject({
+      type: 'error',
+      reason: 'error',
+      error: {
+        rawStopReason: 'FUTURE_REASON',
+        usage: { input: 120, output: 20, reasoning: 5, totalTokens: 140 },
+      },
+    });
   });
 
   test('the thinking level in the options chooses the backend id', async () => {

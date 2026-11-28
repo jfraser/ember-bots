@@ -446,9 +446,9 @@ export const installMcpExtensions = async (
   const servers: McpSummary["servers"] = [];
   for (const [server, settings] of Object.entries(config.mcpServers)) {
     if (!settings?.command) continue;
+    let client: McpClient | undefined;
     try {
-      const client = new McpClient(settings.command, settings.args ?? [], settings.env);
-      clients.push(client);
+      client = new McpClient(settings.command, settings.args ?? [], settings.env);
       await client.initialize();
       const listed = await client.listTools();
       const tools: ToolRegistration[] = [];
@@ -463,6 +463,7 @@ export const installMcpExtensions = async (
         );
       } else {
         for (const tool of listed) {
+          const activeClient = client;
           tools.push(
             gateTool(
               withAbortRace(
@@ -475,7 +476,7 @@ export const installMcpExtensions = async (
                   // Callable from a `codemode` script: `tools.<server>__<tool>(args)`.
                   callers: ["model", "tools"],
                   execute: async (args: Record<string, unknown>) => {
-                    const result = await client.callTool(tool.name, args ?? {});
+                    const result = await activeClient.callTool(tool.name, args ?? {});
                     const output = mcpContentToHearth(result.content);
                     return {
                       output: output.length > 0 ? output : [{ type: "text" as const, text: "(no output)" }],
@@ -490,12 +491,14 @@ export const installMcpExtensions = async (
         servers.push({ name: server, toolCount: tools.length, command });
         console.log(`[hearth] mcp server ${server}: ${tools.length} tool(s) registered (from ${configPath || "mcp.json"})`);
       }
+      clients.push(client);
       extensions.push({
         name: serverExtensionName(server),
         namespace: { name: server, description: `MCP server ${server}` },
         tools,
       });
     } catch (error) {
+      client?.close();
       console.error(`[hearth] mcp server ${server} failed:`, error instanceof Error ? error.message : error);
     }
   }

@@ -98,6 +98,7 @@ export class UpdateController {
         if (!quiet) this.publish({ phase: 'checking', version: undefined, progress: undefined, message: 'Ember is checking GitHub for a stable update…' });
         if (!this.requestAllowed()) return this.snapshot();
         const result = await this.updater.checkForUpdates();
+        if (quiet && !this.automaticChecksAllowed()) return this.snapshot();
         const version = result?.updateInfo.version;
         const available = result?.isUpdateAvailable === true && version && newer(this.state.currentVersion, version);
         this.publish({ lastCheckedAt: Date.now(), lastCheckResult: available ? 'available' : 'current' });
@@ -110,7 +111,8 @@ export class UpdateController {
         this.publish({ phase: 'downloaded', progress: 100, message: 'Ember has downloaded and checked the update. Choose Restart and install when you are ready; macOS verifies its signature before Ember stops its bundled Kiln.' });
       }
     } catch {
-      if (action === 'check') this.publish({ lastCheckedAt: Date.now(), lastCheckResult: 'failed' });
+      const revoked = quiet && action === 'check' && !this.automaticChecksAllowed();
+      if (action === 'check' && !revoked) this.publish({ lastCheckedAt: Date.now(), lastCheckResult: 'failed' });
       if (!(quiet && action === 'check')) this.publish({ phase: 'error', progress: undefined, message: action === 'check' ? 'Ember could not check GitHub for updates. Check your connection, then choose Retry.' : 'Ember could not download or verify this update. Keep using this version, then choose Retry.' });
     } finally { this.networkOperation = undefined; this.updater.removeListener('download-progress', progress); this.busy = false; }
     return this.snapshot();
