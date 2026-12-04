@@ -1,7 +1,19 @@
 ## Unreleased
 
-- Desktop update checks are now opt-in. Choose automatic GitHub checks during onboarding or in Settings; **Check now** authorizes only one check. Upgrading from a version with checks on by default does not opt you in. Ember does not send analytics or crash reports with either choice.
-- The bundled Kiln and standalone Tinder now use pi-durable 1.7.0. This changes stored task formats, not Ember's network protocol; see the [Kiln changelog](packages/kiln/CHANGELOG.md) before downgrading a development build.
+## 1.27.0 — 2026-12-04
+
+### Added
+- Connect remote Kilns through discovered SSH hosts, with guided Tinder installation and a managed loopback tunnel.
+- Show when a connected Kiln is older than the version bundled with Ember.
+
+### Changed
+- Desktop update checks now require an explicit choice during onboarding or in Settings. **Check now** authorizes one check; upgrading from a version that checked by default does not opt you in. This does not enable analytics or crash reporting.
+- Include Kiln 1.15.0 and pi-durable 1.7.0. Its stored task formats change, while Ember's network protocol remains the same. See the [Kiln changelog](packages/kiln/CHANGELOG.md) before downgrading.
+
+### Fixed
+- Tightened provider import and removal, remote access, command approvals, queued-message recovery, and scheduled-task handling.
+- Corrected unread and muted-chat controls, composer drafts, transcript timestamps and tool images, onboarding, mobile navigation, and settings behavior.
+- Made the bundled Kiln's startup and MCP hooks more reliable after the SDK upgrade.
 
 ## 1.26.0 — 2026-11-22
 

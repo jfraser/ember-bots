@@ -1,7 +1,13 @@
 ## Unreleased
 
-- Upgraded the pinned pi-durable SDK family from 1.5.0 to 1.7.0. Kiln uses the new transactional admission and hook APIs; Code Mode discovers MCP tools through extension namespaces rather than name prefixes.
-- **Storage compatibility:** the new SDK writes `pi.tool` v4 and `pi.generation` v3. For downgrade testing, restore a pre-upgrade SQLite snapshot with the old binary; do not open the newer store with 1.5.0. Ember's REST and WebSocket protocol is unchanged.
+## 1.15.0 — 2026-12-04
+
+### Changed
+- Upgraded the pinned pi-durable SDK family from 1.5.0 to 1.7.0. Kiln uses transactional admission and hook APIs, and Code Mode discovers MCP tools through extension namespaces rather than name prefixes.
+- **Storage compatibility:** the new SDK writes `pi.tool` v4 and `pi.generation` v3. For a downgrade, restore a pre-upgrade SQLite snapshot with the old binary; do not open the newer store with 1.5.0. Ember's REST and WebSocket protocol is unchanged.
+
+### Fixed
+- Hardened startup and MCP hook handling after the SDK upgrade, alongside scheduled-task and queued-message recovery edge cases.
 
 ## 1.14.0 — 2026-11-22
 
