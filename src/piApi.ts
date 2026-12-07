@@ -1750,8 +1750,9 @@ export const piRemoveProvider = async (
 
 
 export type PiCustomModelLimits = { contextWindow?: number; maxTokens?: number };
-export type PiCustomProvider = { id: string; name: string; baseUrl: string; modelIds: string[]; modelLimits?: Record<string, PiCustomModelLimits>; hasApiKey: boolean; problem?: string };
-export type PiCustomProviderInput = { name: string; baseUrl: string; modelIds: string[]; modelLimits?: Record<string, PiCustomModelLimits>; apiKey?: string };
+export type PiCustomModelVision = { detected?: true; override?: boolean };
+export type PiCustomProvider = { id: string; name: string; baseUrl: string; modelIds: string[]; modelLimits?: Record<string, PiCustomModelLimits>; modelVision?: Record<string, PiCustomModelVision>; hasApiKey: boolean; problem?: string };
+export type PiCustomProviderInput = { name: string; baseUrl: string; modelIds: string[]; modelLimits?: Record<string, PiCustomModelLimits>; modelVision?: Record<string, PiCustomModelVision>; apiKey?: string };
 /** Metadata only is read back. Optional secrets travel only in authenticated writes to this Kiln. */
 export async function piCustomProviders<T>(endpointId: string, suffix = '', method = 'GET', body?: unknown): Promise<T> {
   const response = await request<T>(endpointId, `/custom-providers${suffix}`, { method, ...(body === undefined ? {} : { body }) });

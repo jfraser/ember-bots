@@ -36,6 +36,11 @@ const upstream = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(request
     { id: "invalid", max_model_len: -1, context_length: 1.5, context_window: "65536", max_output_tokens: 0, max_tokens: 99999 },
     { id: "bare" },
   ] });
+  if (path === "/vision/models") return Response.json({ data: [
+    { id: "vision-model", model_type: "vlm" },
+    { id: "text-model", model_type: "llm" },
+    { id: "manual-model" },
+  ] });
   if (path === "/omlx/models") return Response.json({ data: [{ id: "Qwen4-35B-A3B-MLX-4bit", max_model_len: 1048576 }] });
   if (path === "/broken/models") return Response.json({ models: ["wrong shape"] });
   if (path === "/refused/models") return new Response("secret-upstream-diagnostic", { status: 401 });
@@ -134,6 +139,53 @@ describe("custom OpenAI-compatible providers", () => {
       await custom.save({ ...value, modelLimits: {} }, config.id);
       expect(models.getModel(config.id, "manual")).toMatchObject({ contextWindow: 8192, maxTokens: 4096 });
     } finally { await custom.remove(config.id); }
+  });
+  test("discovered and manually enabled vision models send OpenAI image_url parts; text-only models refuse images", async () => {
+    const url = baseUrl.replace("/api/v1", "/vision");
+    const discovery = await (await api("/custom-providers/discover", "POST", { baseUrl: url })).json() as {
+      modelIds: string[]; modelVision?: Record<string, { detected?: boolean; override?: boolean }>;
+    };
+    expect(discovery.modelVision).toEqual({ "vision-model": { detected: true } });
+    const config = { ...discovery, name: "Vision fixture", baseUrl: url, apiKey: "", modelVision: {
+      ...discovery.modelVision, "manual-model": { override: true },
+    } };
+    const save = await api("/custom-providers", "POST", config);
+    expect(save.status).toBe(200);
+    const { id } = await save.json() as { id: string };
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC";
+    const send = async (modelId: string, content: unknown) => {
+      const created = await api("/conversations", "POST", { model: { provider: id, modelId } });
+      expect(created.status).toBe(201);
+      const conversation = await created.json() as { id: number };
+      const reply = await api(`/conversations/${conversation.id}/submit`, "POST", { type: "input", content });
+      await harness.waitForIdle(BACKGROUND_CONTEXT);
+      return reply.status;
+    };
+    const content = [{ type: "text", text: "Describe this image." }, { type: "image", data: png, mimeType: "image/png" }];
+    try {
+      const rebootModels = createModels({ credentials: store });
+      await new CustomProviders(home, store, rebootModels).ready;
+      for (const modelId of ["vision-model", "manual-model"]) {
+        expect(rebootModels.getModel(id, modelId)?.input).toEqual(["text", "image"]);
+        expect(await send(modelId, content)).toBe(201);
+        expect(requests.at(-1)?.body).toMatchObject({
+          model: modelId, messages: expect.arrayContaining([{ role: "user", content: [
+            { type: "text", text: "Describe this image." },
+            { type: "image_url", image_url: { url: `data:image/png;base64,${png}` } },
+          ] }]),
+        });
+      }
+      const count = requests.length;
+      expect(await send("text-model", content)).toBe(400);
+      expect(requests).toHaveLength(count);
+      expect(await send("text-model", "A plain text message.")).toBe(201);
+      expect(requests.at(-1)?.body).toMatchObject({ model: "text-model" });
+      const disabled = { ...config, modelVision: { "vision-model": { detected: true, override: false } } };
+      expect((await api(`/custom-providers/${id}`, "PUT", disabled)).status).toBe(200);
+      expect(models.getModel(id, "vision-model")?.input).toEqual(["text"]);
+      expect(await send("vision-model", content)).toBe(400);
+      expect((await api(`/custom-providers/${id}`, "PUT", { ...config, modelVision: { "vision-model": { override: "yes" } } })).status).toBe(400);
+    } finally { await custom.remove(id); }
   });
   test("authenticated CRUD, manual fallback, private persistence, stable editing and removal", async () => {
     expect((await fetch(`${server.url}/custom-providers`)).status).toBe(401);
