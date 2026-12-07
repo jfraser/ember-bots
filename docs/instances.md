@@ -57,8 +57,8 @@ context limits from `max_model_len` (oMLX/vLLM), `context_length`, or `context_w
 limits from `max_output_tokens` or `max_completion_tokens`. A context limit is never treated as an
 output limit. Missing or invalid metadata keeps the conservative 8k context / 4k output defaults.
 
-The editor shows **Context window** and **Maximum output tokens** for each model. Adjust these for
-your server's configured limits, including manually entered models. Existing values take precedence
+Use **Model to configure** to choose which model’s **Context window** and **Maximum output tokens**
+to edit. Adjust these for your server's configured limits, including manually entered models. Existing values take precedence
 when rediscovering; clear a field to use its default. Save after discovery or editing to apply the
 limits, including for existing providers. Limits persist on that Kiln across restarts. The context
 window includes input and output; the SDK also reserves a safety margin and clamps output to the

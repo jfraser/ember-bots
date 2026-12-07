@@ -29,6 +29,7 @@ export default function CustomProviders({ endpointId, hostName, onChange }: {
   const [name, setName] = React.useState('');
   const [baseUrl, setBaseUrl] = React.useState('');
   const [ids, setIds] = React.useState('');
+  const [selectedModelId, setSelectedModelId] = React.useState('');
   const [limits, setLimits] = React.useState<Record<string, PiCustomModelLimits>>({});
   const [apiKey, setApiKey] = React.useState('');
   const [replaceKey, setReplaceKey] = React.useState(false);
@@ -53,8 +54,11 @@ export default function CustomProviders({ endpointId, hostName, onChange }: {
     setName(provider === 'new' ? '' : provider.name);
     setBaseUrl(provider === 'new' ? '' : provider.baseUrl);
     setIds(provider === 'new' ? '' : provider.modelIds.join('\n'));
+    setSelectedModelId('');
     setLimits(provider === 'new' ? {} : structuredClone(provider.modelLimits ?? {}));
   };
+  const modelIds = [...new Set(ids.split('\n').map(id => id.trim()).filter(Boolean))];
+  const modelId = modelIds.includes(selectedModelId) ? selectedModelId : modelIds[0];
   const savedKey = editing && editing !== 'new' && editing.hasApiKey;
   const secret = savedKey && !replaceKey ? undefined : apiKey;
   const run = async (action: string, operation: (version: number, targetEndpoint: string) => Promise<void>) => {
@@ -100,9 +104,18 @@ export default function CustomProviders({ endpointId, hostName, onChange }: {
       </div> : null}
     </div>)}
     {editing ? <form className="flex flex-col gap-3 rounded-lg border p-3" aria-label="Custom provider editor" onSubmit={event => {
-      event.preventDefault(); void run(editing === 'new' ? 'add this custom provider' : `save ${editing.name}`, async (version, targetEndpoint) => {
+      event.preventDefault();
+      const invalidModel = modelIds.find(id => Object.values(limits[id] ?? {}).some(
+        value => value !== undefined && (!Number.isSafeInteger(value) || value < 1),
+      ));
+      if (invalidModel) {
+        setSelectedModelId(invalidModel);
+        setError(`Enter positive whole token counts for ${invalidModel}, or clear its limits to use defaults.`);
+        return;
+      }
+      void run(editing === 'new' ? 'add this custom provider' : `save ${editing.name}`, async (version, targetEndpoint) => {
         await piCustomProviders(targetEndpoint, editing === 'new' ? '' : `/${editing.id}`, editing === 'new' ? 'POST' : 'PUT', {
-          name, baseUrl, modelLimits: limits, modelIds: ids.split('\n').map(id => id.trim()).filter(Boolean), ...(secret === undefined ? {} : { apiKey: secret }),
+          name, baseUrl, modelLimits: limits, modelIds, ...(secret === undefined ? {} : { apiKey: secret }),
         });
         if (version !== generation.current) return;
         const savedName = name;
@@ -130,17 +143,24 @@ export default function CustomProviders({ endpointId, hostName, onChange }: {
       })}>{busy ? 'Waiting for Kiln…' : 'Discover models'}</Button>
       <label className="space-y-1 text-xs">Model IDs (one per line)<textarea className="min-h-20 w-full rounded-md border bg-transparent p-2 text-xs" required value={ids} disabled={busy} onChange={event => setIds(event.target.value)} placeholder="deepseek-v4.1-flash" /></label>
       <p className="text-xs text-muted-foreground">Enter the exact model IDs your server accepts, or use Discover models to fetch them. Models use standard OpenAI chat completions and text input. Discovery fills any reported token limits; you can adjust them below.</p>
-      {[...new Set(ids.split('\n').map(id => id.trim()).filter(Boolean))].map(id => <fieldset key={id} className="space-y-2 rounded border p-2">
-        <legend className="break-all px-1 text-xs">{id} token limits</legend>
+      {modelId ? <fieldset className="min-w-0 space-y-2 rounded border p-2">
+        <legend className="px-1 text-xs">Token limits</legend>
+        <label className="block space-y-1 text-xs">
+          Model to configure
+          <select className="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm" value={modelId} disabled={busy} onChange={event => setSelectedModelId(event.target.value)}>
+            {modelIds.map(id => <option key={id} value={id}>{id}</option>)}
+          </select>
+        </label>
         {(['contextWindow', 'maxTokens'] as const).map(field => <label key={field} className="block space-y-1 text-xs">
           {field === 'contextWindow' ? 'Context window' : 'Maximum output tokens'}
-          <Input type="number" min={1} step={1} value={limits[id]?.[field] ?? ''} placeholder={field === 'contextWindow' ? '8192' : '4096'} disabled={busy} onChange={event => {
+          <Input type="number" min={1} step={1} value={limits[modelId]?.[field] ?? ''} placeholder={field === 'contextWindow' ? '8192' : '4096'} disabled={busy} onChange={event => {
             const value = event.target.value;
-            setLimits(current => ({ ...current, [id]: { ...current[id], [field]: value === '' ? undefined : Number(value) } }));
+            setError('');
+            setLimits(current => ({ ...current, [modelId]: { ...current[modelId], [field]: value === '' ? undefined : Number(value) } }));
           }} />
         </label>)}
         <p className="text-xs text-muted-foreground">Context includes input and output. Empty limits use 8,192 context and 4,096 output tokens; output also has to fit the remaining context.</p>
-      </fieldset>)}
+      </fieldset> : null}
       <div className="flex gap-2"><Button type="submit" size="xs" disabled={busy || !name.trim() || !baseUrl.trim() || !ids.trim()}>Save custom provider</Button><Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => { generation.current++; setEditing(null); setApiKey(''); setError(''); }}>Cancel</Button></div>
     </form> : null}
     {error ? <p role="status" className="text-xs text-destructive">{error}</p> : null}
