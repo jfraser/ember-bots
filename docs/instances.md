@@ -52,8 +52,17 @@ unencrypted; use it only on a network you trust.
 
 An API key is optional. Choose **Discover models** to read `<base URL>/models`, or enter the exact
 model IDs your server accepts, one per line. Manual IDs work even when discovery is unavailable.
-Models use standard OpenAI chat completions, with conservative 8k context / 4k output defaults and
-text input. No environment variables or configuration-file edits are needed.
+Models use standard OpenAI chat completions and text input. Discovery reads positive whole-number
+context limits from `max_model_len` (oMLX/vLLM), `context_length`, or `context_window`, and output
+limits from `max_output_tokens` or `max_completion_tokens`. A context limit is never treated as an
+output limit. Missing or invalid metadata keeps the conservative 8k context / 4k output defaults.
+
+The editor shows **Context window** and **Maximum output tokens** for each model. Adjust these for
+your server's configured limits, including manually entered models. Existing values take precedence
+when rediscovering; clear a field to use its default. Save after discovery or editing to apply the
+limits, including for existing providers. Limits persist on that Kiln across restarts. The context
+window includes input and output; the SDK also reserves a safety margin and clamps output to the
+remaining room. No environment variables or configuration-file edits are needed.
 
 Saving makes the models available in the model picker and offers **Keep current default** or
 **Choose default model**. Existing model choices never change automatically. Edit or remove the

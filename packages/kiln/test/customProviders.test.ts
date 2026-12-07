@@ -30,6 +30,13 @@ const upstream = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(request
   const hold = holds.get(path);
   if (hold) { hold.entered.resolve(); await hold.release.promise; }
   if (path === "/inference-redirect/chat/completions") return Response.redirect(new URL(request.url).origin + "/redirect-destination/chat/completions", 302);
+  if (path === "/limits/models") return Response.json({ data: [
+    { id: "aliases", context_length: 65536, max_output_tokens: 8192 },
+    { id: "other-aliases", context_window: 32768, max_completion_tokens: 2048 },
+    { id: "invalid", max_model_len: -1, context_length: 1.5, context_window: "65536", max_output_tokens: 0, max_tokens: 99999 },
+    { id: "bare" },
+  ] });
+  if (path === "/omlx/models") return Response.json({ data: [{ id: "Qwen4-35B-A3B-MLX-4bit", max_model_len: 1048576 }] });
   if (path === "/broken/models") return Response.json({ models: ["wrong shape"] });
   if (path === "/refused/models") return new Response("secret-upstream-diagnostic", { status: 401 });
   if (path === "/redirect/models") return Response.redirect("http://127.0.0.1:1/steal", 302);
@@ -71,6 +78,62 @@ describe("custom OpenAI-compatible providers", () => {
     expect((await discoverCustomModels("http://127.0.0.1:1/v1")).error).toContain("could not reach");
     expect((await discoverCustomModels(`http://127.0.0.1:${upstream.port}/redirect`, "test-secret")).modelIds).toEqual([]);
     expect(requests.some(request => request.path === "/steal")).toBe(false);
+  });
+  test("oMLX discovery survives save/restart and leaves output room for a 7572-token prompt", async () => {
+    const url = baseUrl.replace("/api/v1", "/omlx");
+    const discovered = await (await api("/custom-providers/discover", "POST", { baseUrl: url })).json() as Record<string, unknown>;
+    const saved = await (await api("/custom-providers", "POST", { ...discovered, name: "oMLX", baseUrl: url, apiKey: "" })).json() as { id: string };
+    try {
+      const rebootModels = createModels({ credentials: store });
+      const reboot = new CustomProviders(home, store, rebootModels);
+      await reboot.ready;
+      const model = rebootModels.getModel(saved.id, "Qwen4-35B-A3B-MLX-4bit")!;
+      const result = await rebootModels.streamSimple(model, {
+        messages: [{ role: "user", content: "a".repeat(7572 * 4), timestamp: 1 }],
+      }).result();
+      expect(result.errorMessage).toBeUndefined();
+      expect(requests.at(-1)?.body?.max_tokens).toBe(4096);
+      expect(model.contextWindow).toBe(1048576);
+    } finally { await custom.remove(saved.id); }
+  });
+  test("discovery accepts explicit limit aliases and ignores invalid or ambiguous metadata", async () => {
+    const discovery = await (await api("/custom-providers/discover", "POST", { baseUrl: baseUrl.replace("/api/v1", "/limits") })).json() as { modelIds: string[]; modelLimits: unknown };
+    expect(discovery.modelIds).toEqual(["aliases", "other-aliases", "invalid", "bare"]);
+    expect(discovery.modelLimits).toEqual({ aliases: { contextWindow: 65536, maxTokens: 8192 }, "other-aliases": { contextWindow: 32768, maxTokens: 2048 } });
+  });
+  test("manual limits preserve caller/context caps, validate before mutation, and remain destination scoped", async () => {
+    const value = { name: "Manual", baseUrl, modelIds: ["manual", "bare"], apiKey: "", modelLimits: { manual: { contextWindow: 65536, maxTokens: 8192 }, removed: { contextWindow: 12345 } } };
+    const config = await custom.save(value);
+    try {
+      const model = models.getModel(config.id, "manual")!;
+      expect(model).toMatchObject({ contextWindow: 65536, maxTokens: 8192 });
+      expect(models.getModel(config.id, "bare")).toMatchObject({ contextWindow: 8192, maxTokens: 4096 });
+      expect(config.modelLimits).not.toHaveProperty("removed");
+      const context = { messages: [{ role: "user" as const, content: "a".repeat(7572 * 4), timestamp: 1 }] };
+      await models.streamSimple(model, context).result();
+      expect(requests.at(-1)?.body?.max_tokens).toBe(8192);
+      await models.streamSimple(model, context, { maxTokens: 128 }).result();
+      expect(requests.at(-1)?.body?.max_tokens).toBe(128);
+      await models.streamSimple(model, { messages: [{ role: "user", content: "a".repeat(65000 * 4), timestamp: 1 }] }).result();
+      expect(requests.at(-1)?.body?.max_tokens).toBe(1);
+      for (const invalid of [0, -1, 1.5, "65536", Number.MAX_SAFE_INTEGER + 1]) {
+        await expect(custom.save({ ...value, modelLimits: { manual: { contextWindow: invalid } } }, config.id)).rejects.toThrow("whole token counts");
+        expect(models.getModel(config.id, "manual")).toBe(model);
+      }
+      await expect(custom.save({ ...value, modelLimits: null }, config.id)).rejects.toThrow("whole token counts");
+      config.modelLimits!.manual.contextWindow = 1;
+      const listed = (await custom.list()).find(entry => entry.id === config.id)!;
+      expect(listed.modelLimits?.manual.contextWindow).toBe(65536);
+      listed.modelLimits!.manual.contextWindow = 2;
+      await custom.save({ name: "Renamed", baseUrl, modelIds: ["manual"] }, config.id);
+      expect(models.getModel(config.id, "manual")?.contextWindow).toBe(65536);
+      await custom.save({ name: "Moved", baseUrl: baseUrl + "/new", modelIds: ["manual"] }, config.id);
+      expect(models.getModel(config.id, "manual")).toMatchObject({ contextWindow: 8192, maxTokens: 4096 });
+      await custom.save({ ...value, modelLimits: { manual: { contextWindow: 8192, maxTokens: 10000 } } }, config.id);
+      expect(models.getModel(config.id, "manual")?.maxTokens).toBe(8192);
+      await custom.save({ ...value, modelLimits: {} }, config.id);
+      expect(models.getModel(config.id, "manual")).toMatchObject({ contextWindow: 8192, maxTokens: 4096 });
+    } finally { await custom.remove(config.id); }
   });
   test("authenticated CRUD, manual fallback, private persistence, stable editing and removal", async () => {
     expect((await fetch(`${server.url}/custom-providers`)).status).toBe(401);

@@ -16,6 +16,12 @@ test('custom provider discovery, explicit default choice, edit and remove in Set
   await form.getByLabel('API key (optional)').fill('mock-only-secret');
   await form.getByRole('button', { name: 'Discover models', exact: true }).click();
   await expect(form.getByLabel('Model IDs')).toHaveValue('deepseek-v4.1-flash');
+  await expect(form.getByLabel('Context window', { exact: true })).toHaveValue('1048576');
+  await form.getByLabel('Context window', { exact: true }).fill('65536');
+  await form.getByLabel('Maximum output tokens', { exact: true }).fill('8192');
+  await form.getByRole('button', { name: 'Discover models', exact: true }).click();
+  await expect(form.getByLabel('Context window', { exact: true })).toHaveValue('65536');
+  await page.screenshot({ path: '/tmp/ember-custom-provider-limits.png' });
   await form.getByRole('button', { name: 'Save custom provider' }).click();
   const confirmation = page.getByRole('region', { name: 'Default model for new chats' });
   await expect(confirmation).toContainText('Spark DeepSeek');
@@ -23,6 +29,8 @@ test('custom provider discovery, explicit default choice, edit and remove in Set
   await expect.poll(() => page.evaluate(async () => JSON.stringify(await window.ember.getSettings()))).not.toContain('mock-only-secret');
   await page.getByRole('button', { name: 'Edit Spark DeepSeek' }).click();
   await expect(form.getByLabel('API key (optional)')).toHaveCount(0);
+  await expect(form.getByLabel('Context window', { exact: true })).toHaveValue('65536');
+  await expect(form.getByLabel('Maximum output tokens', { exact: true })).toHaveValue('8192');
   await form.getByLabel('Display name').fill('Spark renamed');
   await form.getByLabel('Replace or remove saved API key').check();
   await expect(form.getByLabel('API key (optional)')).toHaveValue('');
